@@ -1,122 +1,517 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import FilesPanel from './FilesPanel.jsx'
+import IntervalsPanel from './IntervalsPanel.jsx'
+import NavigationBar from './NavigationBar.jsx'
+import GeneMenu from './GeneMenu.jsx'
+import ReadMenu from './ReadMenu.jsx'
+import SettingsPanel from './SettingsPanel.jsx'
+import { download, imageName, zipImages } from './download.js'
+import { EXAMPLE_HEIGHT, exampleSettings, fetchExample } from './example.js'
+import { listenToGestures } from './gestures.js'
+import { centerLocus, formatLocus, isWholeGenome, locusWidth, shiftLocus, zoomLocus, zoomToLevel, zoomedPoint } from './locus.js'
+import { WHOLE_GENOME, findPlace, parseIntervals, wholeChromosome } from './positions.js'
+import { findIndex, isAlignment, isIndex, openAlignment, openFasta } from './samtools.js'
+import { DEFAULTS } from './settings.js'
+import { positionProblem, requestedLocus, saveSnapshot, showSnapshot } from './snapshot.js'
+import { HG38, chromosomeAt, chromosomeLength, isReady, visibleLocus } from './viewer.js'
 
-function App() {
-  const [count, setCount] = useState(0)
+const TYPED = 'typed'
+const NO_POSITIONS = { source: '', note: '', positions: [] }
+
+const isSameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
+
+const isTrackIndex = file => /\.(tbi|csi|idx)$/i.test(file.name)
+
+const TYPING = 'input:not([type=checkbox]), select, textarea'
+
+const without = (items, i) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== String(i)))
+const isCustomized = change => Boolean(change?.view || change?.sortPos || Object.keys(change?.settings ?? {}).length)
+
+export default function App() {
+  const view = useRef(null)
+  const opening = useRef(0)
+  const wanted = useRef(new Set())
+  const nextTrackId = useRef(0)
+  const exampleRequest = useRef(0)
+  const [example, setExample] = useState(false)
+  const [bams, setBams] = useState([])
+  const [alignments, setAlignments] = useState([])
+  const [indexing, setIndexing] = useState([])
+  const [extras, setExtras] = useState([])
+  const [order, setOrder] = useState([])
+  const [reference, setReference] = useState(HG38)
+  const [{ source, note, positions }, setPositionList] = useState(NO_POSITIONS)
+  const [typed, setTyped] = useState(null)
+  const [current, setCurrent] = useState(TYPED)
+  const [lastListed, setLastListed] = useState(-1)
+  const [menu, setMenu] = useState(null)
+  const [defaults, setDefaults] = useState(DEFAULTS)
+  const [changes, setChanges] = useState({})
+  const [scope, setScope] = useState('all')
+  const [failures, setFailures] = useState({})
+  const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
+  const [warnings, setWarnings] = useState([])
+  const [tooWide, setTooWide] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const start = useMemo(() => (reference === HG38 ? WHOLE_GENOME : wholeChromosome(reference.firstChromosome)), [reference])
+  const position = positions[current] ?? typed ?? start
+  const listIndex = current === TYPED ? lastListed : current
+  const change = changes[current]
+  const settings = useMemo(() => ({ ...defaults, ...change?.settings }), [defaults, change?.settings])
+  const problems = positions.map((item, i) => positionProblem(item, bams) ?? failures[i])
+  const problem = positionProblem(position, bams)
+  const currentProblem = problem ?? failures[current]
+
+  function requestFor(i, item) {
+    return {
+      container: view.current,
+      bams,
+      reference,
+      position: item,
+      settings: { ...defaults, ...changes[i]?.settings },
+      view: changes[i]?.view,
+      sortPos: changes[i]?.sortPos,
+      extras,
+      order,
+      handleOrder: setOrder,
+      handleMove: moved => showAt(i, item, moved),
+    }
+  }
+
+  function fail(i, reason) {
+    setFailures(all => ({ ...all, [i]: reason }))
+  }
+
+  const handleMove = useEffectEvent(moved => showAt(current, position, moved))
+
+  useEffect(() => {
+    if (problem || saving) return
+    let superseded = false
+    const showing = setTimeout(() => setStatus('Drawing…'), 300)
+    showSnapshot({
+      container: view.current,
+      bams,
+      reference,
+      position,
+      settings,
+      view: change?.view,
+      sortPos: change?.sortPos,
+      extras,
+      order,
+      handleOrder: setOrder,
+      handleMove: moved => handleMove(moved),
+    }).then(result => {
+      if (superseded || !result) return
+      setWarnings(result.warnings)
+      setTooWide(result.tooWide)
+      setFailures(all => without(all, current))
+    }, reason => {
+      if (!superseded) setFailures(all => ({ ...all, [current]: reason.message }))
+    }).finally(() => {
+      clearTimeout(showing)
+      if (!superseded) setStatus('')
+    })
+    return () => {
+      superseded = true
+      clearTimeout(showing)
+    }
+  }, [bams, reference, position, current, settings, change?.view, change?.sortPos, extras, order, problem, saving])
+
+  function showAt(i, item, locus) {
+    if (isWholeGenome(locus)) return
+    if (!item.wholeGenome) return setChanges(all => ({ ...all, [i]: { ...all[i], view: locus } }))
+    setTyped(wholeChromosome(locus.chr))
+    setCurrent(TYPED)
+    setChanges(all => ({ ...all, [TYPED]: { ...all[TYPED], view: locus } }))
+  }
+
+  function moveTo(locus) {
+    if (!isWholeGenome(locus)) return showAt(current, position, locus)
+    const genomeLength = chromosomeLength('all')
+    if (locusWidth(locus) < genomeLength) openChromosome(zoomedPoint(locus, genomeLength), locusWidth(locus))
+  }
+
+  function openChromosome(place, width) {
+    const { chr, position: center } = chromosomeAt(place)
+    showAt(current, position, centerLocus({ chr, start: 1, end: width }, center, chromosomeLength(chr)))
+  }
+
+  const wantedLocus = () => requestedLocus({ bams, position, settings, view: change?.view }) ?? visibleLocus()
+  const canMove = () => isReady() && !saving && !currentProblem
+  function moveWanted(move) {
+    if (!canMove()) return
+    const locus = wantedLocus()
+    moveTo(move(locus, chromosomeLength(locus.chr)))
+  }
+  const zoom = factor => moveWanted((locus, length) => zoomLocus(locus, factor, length))
+  const zoomTo = (level, from) => moveWanted((locus, length) => zoomToLevel(from?.chr === locus.chr ? from : locus, level, length))
+  const shift = fraction => moveWanted((locus, length) => shiftLocus(locus, fraction, length))
+
+  function step(by) {
+    const next = listIndex + by
+    if (!saving && next >= 0 && next < positions.length) goTo(next)
+  }
+
+  function goTo(i) {
+    setCurrent(i)
+    setLastListed(i)
+  }
+
+  const handleKey = useEffectEvent(event => {
+    if (event.altKey || event.metaKey || event.target.closest?.(TYPING)) return
+    const actions = {
+      f: () => step(1),
+      b: () => step(-1),
+      ...(event.ctrlKey ? {} : {
+        ArrowLeft: () => shift(-0.1),
+        ArrowRight: () => shift(0.1),
+        Home: () => shift(-1),
+        End: () => shift(1),
+        '+': () => zoom(0.5),
+        '=': () => zoom(0.5),
+        '-': () => zoom(2),
+      }),
+    }
+    const action = actions[event.key]
+    if (!action) return
+    event.preventDefault()
+    setMenu(null)
+    action()
+  })
+
+  const handleCenter = useEffectEvent(place => {
+    if (!canMove()) return
+    if (position.wholeGenome) openChromosome(place, chromosomeLength('all'))
+    else moveWanted((locus, length) => centerLocus(locus, place, length))
+  })
+  const handleGesture = useEffectEvent(locus => { if (canMove()) moveTo(locus) })
+  const handleMenu = useEffectEvent(opened => { if (canMove() && opened.chr && (opened.onGenes || !isWholeGenome(opened))) setMenu(opened) })
+
+  useEffect(() => {
+    const press = event => handleKey(event)
+    window.addEventListener('keydown', press)
+    const stopListening = listenToGestures(view.current, {
+      onCenter: place => handleCenter(place),
+      onMove: locus => handleGesture(locus),
+      onMenu: opened => handleMenu(opened),
+    })
+    return () => {
+      window.removeEventListener('keydown', press)
+      stopListening()
+    }
+  }, [])
+
+  function leaveExample() {
+    exampleRequest.current++
+    if (!example) return
+    opening.current++
+    setExample(false)
+    setBams([])
+    setAlignments([])
+    setExtras([])
+    setDefaults(all => (all.height === EXAMPLE_HEIGHT ? { ...all, height: DEFAULTS.height } : all))
+    listPositions(NO_POSITIONS)
+  }
+
+  function loadExample() {
+    const id = ++exampleRequest.current
+    return load('Loading the example…', async () => {
+      const { alignments: entries, positions: file, tracks } = await fetchExample()
+      const [text, ...opened] = await Promise.all([file.text(), ...entries.map(entry => openAlignment(entry))])
+      if (id !== exampleRequest.current) return
+      opening.current++
+      wanted.current = new Set(entries)
+      setExample(true)
+      setReference(HG38)
+      setAlignments(entries)
+      setIndexing([])
+      setBams(opened)
+      setExtras(tracks.map(track => ({ id: nextTrackId.current++, file: track })))
+      const list = parseIntervals(text, file.name)
+      listPositions(list)
+      setChanges(exampleSettings(list.positions))
+      setDefaults(all => (all.height === DEFAULTS.height ? { ...all, height: EXAMPLE_HEIGHT } : all))
+    })
+  }
+
+  async function load(message, task) {
+    setError('')
+    setStatus(message)
+    try {
+      await task()
+    } catch (reason) {
+      setError(reason.message)
+    } finally {
+      setStatus('')
+    }
+  }
+
+  function addFiles(files) {
+    const companions = files.filter(file => isIndex(file) || isTrackIndex(file))
+    const reads = files.filter(isAlignment)
+    const others = files.filter(file => !isAlignment(file) && !companions.includes(file))
+    const updated = example ? [] : [...alignments]
+    const added = reads
+      .filter(file => !updated.some(alignment => isSameFile(alignment.file, file)))
+      .map(file => ({ file, index: findIndex(file, companions) }))
+    const tracks = others.map(file => ({
+      id: nextTrackId.current++,
+      file,
+      index: companions.find(({ name }) => name.replace(/\.\w+$/, '') === file.name),
+    }))
+    const unmatched = []
+    let indexed = false
+    for (const index of companions.filter(file => ![...added, ...tracks].some(item => item.index === file))) {
+      const matches = updated.filter(({ file }) => findIndex(file, [index]))
+      const match = matches.find(alignment => !alignment.index) ?? matches.at(-1)
+      if (match) {
+        updated[updated.indexOf(match)] = { file: match.file, index }
+        indexed = true
+      } else {
+        unmatched.push(index)
+      }
+    }
+    if (added.length || tracks.length) leaveExample()
+    setError('')
+    if (tracks.length) setExtras(all => [...all, ...tracks])
+    if (added.length || indexed) openAlignments([...updated, ...added])
+    if (unmatched.length) {
+      setError(`${unmatched[0].name} has no matching file. Add the index together with its file, with matching names such as sample.bam and sample.bam.bai.`)
+    }
+  }
+
+  function chooseIndex(chosen, index) {
+    openAlignments(alignments.map(alignment => (alignment === chosen ? { file: alignment.file, index } : alignment)))
+  }
+
+  function removeAlignment(removed) {
+    openAlignments(alignments.filter(alignment => alignment !== removed))
+  }
+
+  function removeIndex(chosen) {
+    chooseIndex(chosen, undefined)
+  }
+
+  async function openAlignments(list) {
+    const id = ++opening.current
+    const isCurrent = () => id === opening.current
+    const opened = new Map()
+    const waiting = new Set(list.filter(({ index }) => !index))
+    const problemsFound = []
+    wanted.current = new Set(list)
+    setError('')
+    setAlignments(list)
+    setIndexing([...waiting])
+    if (!list.length) setBams([])
+    await Promise.all(list.map(async alignment => {
+      try {
+        opened.set(alignment, await openAlignment(alignment, () => wanted.current.has(alignment)))
+      } catch (reason) {
+        problemsFound.push(reason.message)
+        if (isCurrent()) setAlignments(all => all.filter(other => other !== alignment))
+      }
+      waiting.delete(alignment)
+      if (!isCurrent()) return
+      setIndexing([...waiting])
+      setBams(list.filter(item => opened.has(item)).map(item => opened.get(item)))
+      setFailures({})
+      if (problemsFound.length) setError(problemsFound.join(' '))
+    }))
+  }
+
+  function chooseReference(files) {
+    if (!files) {
+      setReference(HG38)
+      setFailures({})
+      return
+    }
+    const fasta = files.find(file => /\.(fa|fasta|fna)$/i.test(file.name))
+    const index = files.find(file => /\.fai$/i.test(file.name))
+    if (!fasta) return setError('Choose an uncompressed .fa or .fasta file.')
+    leaveExample()
+    setTyped(place => (place?.wholeGenome ? null : place))
+    return load(index ? 'Opening the reference…' : 'Indexing the reference…', async () => {
+      setReference({ id: `${fasta.name}:${fasta.size}:${fasta.lastModified}`, ...await openFasta(fasta, index) })
+      setFailures({})
+    })
+  }
+
+  function listPositions(list) {
+    setPositionList(list)
+    setCurrent(list.positions.length ? 0 : TYPED)
+    setLastListed(list.positions.length ? 0 : -1)
+    setChanges({})
+    setFailures({})
+  }
+
+  function openIntervals(file) {
+    return load('Reading the intervals…', async () => {
+      const list = parseIntervals(await file.text(), file.name)
+      if (!list.positions.length) throw new Error(`${file.name} has no BED intervals.`)
+      leaveExample()
+      listPositions(list)
+    })
+  }
+
+  function search(text) {
+    return load('Looking it up…', async () => {
+      setTyped(await findPlace(text, bams, reference === HG38))
+      setCurrent(TYPED)
+      setChanges(all => without(all, TYPED))
+      setFailures(all => without(all, TYPED))
+    })
+  }
+
+  function pasteIntervals(text) {
+    leaveExample()
+    listPositions(parseIntervals(text, 'Pasted intervals'))
+  }
+
+  function changeSetting(key, value) {
+    if (scope === 'all') {
+      setDefaults(all => ({ ...all, [key]: value }))
+      if (key === 'window') setChanges(all => ({ ...all, [TYPED]: { ...all[TYPED], view: undefined } }))
+      return
+    }
+    setChanges(all => {
+      const before = all[current]
+      return { ...all, [current]: { ...before, settings: { ...before?.settings, [key]: value }, view: key === 'window' ? undefined : before?.view } }
+    })
+  }
+
+  function sortAt(key, value, sortPos) {
+    changeSetting(key, value)
+    setChanges(all => ({ ...all, [current]: { ...all[current], sortPos } }))
+  }
+
+  function goToMate({ chr, position: place }) {
+    const width = locusWidth(wantedLocus())
+    const start = Math.max(1, Math.round(place - width / 2))
+    search(formatLocus({ chr, start, end: start + width - 1 }))
+  }
+
+  function resetSetting(key) {
+    if (scope === 'all') return changeSetting(key, DEFAULTS[key])
+    setChanges(all => ({ ...all, [current]: { ...all[current], settings: without(all[current].settings, key) } }))
+  }
+
+  function reset() {
+    if (scope === 'all') setDefaults(DEFAULTS)
+    else setChanges(all => without(all, current))
+  }
+
+  async function saveOne() {
+    setSaving(true)
+    await load('Saving the image…', async () => {
+      const image = await saveSnapshot(requestFor(current, position))
+      download(image, imageName(position, image))
+    })
+    setSaving(false)
+  }
+
+  async function saveAll() {
+    setSaving(true)
+    const images = []
+    const failed = []
+    await load('Saving…', async () => {
+      for (const [i, item] of positions.entries()) {
+        setCurrent(i)
+        setStatus(`Saving ${i + 1} of ${positions.length}…`)
+        const known = positionProblem(item, bams)
+        try {
+          if (known) throw new Error(known)
+          images.push({ position: item, blob: await saveSnapshot(requestFor(i, item)) })
+        } catch (reason) {
+          failed.push({ position: item, reason: reason.message })
+          if (!known) fail(i, reason.message)
+        }
+      }
+      setCurrent(current)
+      if (!images.length) throw new Error('No image could be made. The reasons are shown in the list of intervals.')
+      download(await zipImages(images, failed), 'igv_snapshots.zip')
+      if (failed.length) setError(`${images.length} images were saved and ${failed.length} failed. The reasons are in the list and in failed_intervals.txt.`)
+    })
+    setSaving(false)
+  }
+
+  const canReset = scope === 'all' ? Object.keys(DEFAULTS).some(key => defaults[key] !== DEFAULTS[key]) : isCustomized(change)
+  const isChanged = key => (scope === 'all' ? defaults[key] !== DEFAULTS[key] : key in (change?.settings ?? {}))
+  const messages = [error, currentProblem, ...(currentProblem ? [] : warnings)].filter(Boolean)
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      <aside>
+        <FilesPanel
+          example={example && (alignments.length > 0 || extras.length > 0 || positions.length > 0)}
+          reference={reference}
+          alignments={alignments}
+          indexing={indexing}
+          extras={extras}
+          disabled={saving}
+          onExample={loadExample}
+          onReference={chooseReference}
+          onAdd={addFiles}
+          onChooseIndex={chooseIndex}
+          onRemoveAlignment={removeAlignment}
+          onRemoveIndex={removeIndex}
+          onRemoveTrack={removed => setExtras(all => all.filter(extra => extra !== removed))}
+        />
+        <IntervalsPanel
+          source={source}
+          note={note}
+          intervals={positions}
+          problems={problems}
+          customized={positions.map((_, i) => isCustomized(changes[i]))}
+          current={current}
+          disabled={saving}
+          onOpen={openIntervals}
+          onPaste={pasteIntervals}
+          onSelect={goTo}
+          onClear={() => listPositions(NO_POSITIONS)}
+        />
+        <SettingsPanel
+          settings={settings}
+          scope={scope}
+          canReset={canReset}
+          isChanged={isChanged}
+          disabled={saving}
+          onScopeChange={setScope}
+          onChange={changeSetting}
+          onResetSetting={resetSetting}
+          onReset={reset}
+        />
+      </aside>
+      <main>
+        <header>
+          <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
+          <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
+          <NavigationBar disabled={saving} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
+          <button disabled={!bams.length || saving || position.wholeGenome || Boolean(currentProblem)} onClick={saveOne}>Save this image</button>
+          <button className="main" disabled={!bams.length || !positions.length || saving} onClick={saveAll}>
+            {positions.length > 1 ? `Save all ${positions.length} as ZIP` : 'Save all as ZIP'}
+          </button>
+          <span className="status" role="status">{status}</span>
+        </header>
+        {messages.map(message => <p key={message} className="message" role="alert">{message}</p>)}
+        {!bams.length && <p className="start">Add a BAM or CRAM file to see reads. Your files stay on this computer.</p>}
+        {bams.length > 0 && tooWide && !currentProblem && (
+          <p className="start">The region is too wide to draw the reads. Zoom in with +, or drag across the ruler.</p>
+        )}
+        <div ref={view} className={failures[current] ? 'view blank' : 'view'} hidden={Boolean(problem)} />
+        {menu?.onGenes && <GeneMenu menu={menu} settings={settings} onChange={changeSetting} onClose={() => setMenu(null)} />}
+        {menu && !menu.onGenes && (
+          <ReadMenu
+            menu={menu}
+            settings={settings}
+            onChange={changeSetting}
+            onSortAt={sortAt}
+            onMate={goToMate}
+            onClose={() => setMenu(null)}
+          />
+        )}
+      </main>
     </>
   )
 }
-
-export default App
