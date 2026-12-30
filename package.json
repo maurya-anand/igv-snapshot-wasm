@@ -10,6 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@biowasm/aioli": "3.2.5",
+    "@fontsource-variable/nunito-sans": "6.0.2",
+    "fflate": "0.8.4",
+    "igv": "3.8.10",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
