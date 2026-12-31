@@ -1,7 +1,7 @@
 import PopupMenu from './PopupMenu.jsx'
 import { choicesOf } from './settings.js'
 
-const CHOICES = { geneRows: 'Rows', geneTranscripts: 'Transcripts' }
+const CHOICES = { geneRows: 'Rows', geneTranscripts: 'Annotation' }
 
 export default function GeneMenu({ menu, settings, onChange, onClose }) {
   const pick = (key, value) => () => {
@@ -20,7 +20,7 @@ export default function GeneMenu({ menu, settings, onChange, onClose }) {
         </div>
       ))}
       <button role="menuitemcheckbox" aria-checked={settings.geneStrandColors} onClick={pick('geneStrandColors', !settings.geneStrandColors)}>Color by strand</button>
-      <button role="menuitem" onClick={pick('showGenes', false)}>Hide genes</button>
+      <button role="menuitem" onClick={pick('showGenes', false)}>Hide gene annotation</button>
     </PopupMenu>
   )
 }

@@ -46,9 +46,9 @@ export async function findPlace(text, bams, usesHg38) {
   const chromosome = text.match(/^(chr)?(\d{1,2}|X|Y|MT?)$/i)
   if (chromosome) return wholeChromosome(`${chromosome[1] ? 'chr' : ''}${chromosome[2].toUpperCase()}`)
   if (bams.some(bam => contigName(bam, text))) return wholeChromosome(text)
-  if (!usesHg38) throw new Error('Gene names can only be looked up in hg38. Type a position such as chr17:43045702.')
+  if (!usesHg38) throw new Error('Gene symbols can only be looked up in hg38. Type a position such as chr17:43045702.')
   const gene = await findGene(text)
-  if (!gene) throw new Error(`${text} was not found among the RefSeq gene names.`)
+  if (!gene) throw new Error(`${text} was not found among the RefSeq gene symbols.`)
   const position = makePosition(gene.chr, gene.start, gene.end)
   return { ...position, label: `${gene.symbol} ${position.label}` }
 }

@@ -1,5 +1,5 @@
 import igv from 'igv'
-import { trackSettings } from './settings.js'
+import { choicesOf, trackSettings } from './settings.js'
 
 const BROWSER_SETTINGS = ['showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram', 'showCenterGuide']
 export const MAX_VISIBLE_WINDOW = 100000
@@ -45,7 +45,6 @@ const GENES = {
   id: GENE_TRACK,
   type: 'annotation',
   format: 'refgene',
-  name: 'Genes',
   indexed: false,
 }
 
@@ -305,8 +304,9 @@ export async function addGenes(request, file) {
   if (!needsGenes(request)) return
   if (genes) browser.removeTrack(genes.track)
   genes = undefined
-  const track = await browser.loadTrack({ ...GENES, url: file, order: ranks.get(GENE_TRACK) })
-  genes = { table: request.settings.geneTranscripts, track }
+  const table = request.settings.geneTranscripts
+  const track = await browser.loadTrack({ ...GENES, name: choicesOf('geneTranscripts')[table], url: file, order: ranks.get(GENE_TRACK) })
+  genes = { table, track }
   styleGenes(request)
 }
 

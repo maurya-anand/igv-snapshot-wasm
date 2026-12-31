@@ -4,7 +4,7 @@ const tables = {}
 
 async function fetchText(table) {
   const response = await fetch(`https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/${table}.txt.gz`)
-  if (!response.ok) throw new Error('The gene list could not be downloaded from UCSC.')
+  if (!response.ok) throw new Error('The RefSeq annotation could not be downloaded from UCSC.')
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).text()
 }
 

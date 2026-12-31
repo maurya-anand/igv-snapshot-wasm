@@ -45,9 +45,9 @@ const ROW_MODES = {
   FULL: 'one read per row',
 }
 
-const TRANSCRIPTS = {
-  ncbiRefSeqSelect: 'main transcript only',
-  ncbiRefSeqCurated: 'all RefSeq transcripts',
+const ANNOTATIONS = {
+  ncbiRefSeqSelect: 'RefSeq Select',
+  ncbiRefSeqCurated: 'RefSeq Curated',
 }
 
 const GENE_ROW_MODES = {
@@ -106,10 +106,10 @@ export const SETTING_GROUPS = [
     ],
   },
   {
-    title: 'Genes (hg38)',
+    title: 'Gene annotation (hg38)',
     settings: [
-      check('showGenes', 'Show genes', true),
-      choice('geneTranscripts', 'Transcripts', 'ncbiRefSeqSelect', TRANSCRIPTS),
+      check('showGenes', 'Show gene annotation', true),
+      choice('geneTranscripts', 'Annotation', 'ncbiRefSeqSelect', ANNOTATIONS),
       choice('geneRows', 'Rows', 'EXPANDED', GENE_ROW_MODES),
       number('geneHeight', 'Height (px)', '', { min: 20, placeholder: 'auto' }),
       check('geneStrandColors', 'Color by strand', false),
@@ -180,7 +180,7 @@ export const SETTING_GROUPS = [
   {
     title: 'Page elements',
     settings: [
-      check('showTrackLabels', 'Show file names', true),
+      check('showTrackLabels', 'Show track names', true),
       check('showRuler', 'Show ruler', true),
       check('showSequence', 'Show reference sequence', true),
       check('showIdeogram', 'Show ideogram (hg38)', true),
@@ -191,7 +191,7 @@ export const SETTING_GROUPS = [
 
 const allSettings = SETTING_GROUPS.flatMap(group => group.settings)
 
-const GENE_SETTINGS = SETTING_GROUPS.find(({ title }) => title === 'Genes (hg38)').settings.map(({ key }) => key)
+const GENE_SETTINGS = SETTING_GROUPS.find(({ title }) => title === 'Gene annotation (hg38)').settings.map(({ key }) => key)
 
 export const withoutGeneSettings = settings => Object.fromEntries(Object.entries(settings).filter(([key]) => !GENE_SETTINGS.includes(key)))
 

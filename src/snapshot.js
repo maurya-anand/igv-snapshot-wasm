@@ -1,6 +1,6 @@
 import { downloadGenes } from './genes.js'
 import { atLeastMinWidth } from './locus.js'
-import { samtoolsFilters, withoutGeneSettings } from './settings.js'
+import { choicesOf, samtoolsFilters, withoutGeneSettings } from './settings.js'
 import { contigName, countReads, cutReads } from './samtools.js'
 import { MAX_VISIBLE_WINDOW, addGenes, draw, exportPng, exportSvg, growTracks, needsGenes, placeTracks, showLocus, styleGenes } from './viewer.js'
 
@@ -60,7 +60,7 @@ async function render(request) {
   const samples = []
   for (const bam of bams) {
     const chr = position.wholeGenome ? Object.keys(bam.contigs)[0] : position.chr
-    samples.push({ id: bam.id, name: bam.name.replace(/\.(bam|cram)$/i, ''), file: await cutReads(bam, reference, chr, cut.start, cut.end, filters) })
+    samples.push({ id: bam.id, name: bam.name, file: await cutReads(bam, reference, chr, cut.start, cut.end, filters) })
   }
   const result = await draw({
     ...request,
@@ -133,7 +133,7 @@ export function saveSnapshot(request) {
     const { position, filters, warnings } = snapshot
     const counts = []
     for (const bam of request.bams) counts.push(await countReads(bam, request.reference, position.chr, position.start, position.end, filters))
-    const missing = needsGenes(request) ? ['The gene track could not be loaded from UCSC.'] : []
+    const missing = needsGenes(request) ? [`${choicesOf('geneTranscripts')[request.settings.geneTranscripts]} could not be loaded from UCSC.`] : []
     const restoreHeights = growTracks()
     try {
       const caption = [...buildCaption(request, snapshot, counts), ...warnings, ...missing]
