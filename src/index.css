@@ -117,6 +117,19 @@ aside .file-name button {
   font: 16px var(--font-sans);
 }
 
+aside .file-name input[type="number"] {
+  width: 56px;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 4px;
+  font: 12px var(--font-sans);
+}
+
+.heights {
+  margin: 6px 30px 0 0;
+  text-align: right;
+}
+
 .actions {
   display: flex;
   gap: 8px;
@@ -392,6 +405,37 @@ summary::after {
 
 [open] > summary::after {
   transform: rotate(45deg);
+}
+
+summary i {
+  margin-left: 8px;
+  color: var(--text-secondary);
+  font: 12px var(--font-sans);
+}
+
+.level {
+  margin: 0 -14px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.level header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -14px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--gray-100);
+}
+
+.level h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.level header .link {
+  font-size: 12px;
 }
 
 summary:hover {
@@ -679,7 +723,8 @@ main header {
     min-height: 36px;
   }
 
-  summary {
+  summary,
+  .level header {
     min-height: 40px;
   }
 

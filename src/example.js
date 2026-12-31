@@ -1,7 +1,3 @@
-import { DEFAULTS } from './settings.js'
-
-export const EXAMPLE_HEIGHT = Math.max(300, DEFAULTS.height - 80)
-
 const SETTINGS = {
   'Small deletion in BRCA2': { showDeletionText: true },
   'Large deletion in KRT77': { viewAsPairs: true, colorBy: 'unexpectedPair', groupBy: 'phase' },

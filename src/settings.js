@@ -39,7 +39,7 @@ const GROUP_MODES = {
 }
 
 const ROW_MODES = {
-  FIT: 'fit to image height',
+  FIT: 'fit to track height',
   EXPANDED: 'expanded',
   SQUISHED: 'squished',
   FULL: 'one read per row',
@@ -77,8 +77,6 @@ const GENE_ROW_MODES = {
   SQUISHED: 'squished',
 }
 
-const PAGE_HEIGHT_USED = window.innerWidth > 1250 ? 218 : 262
-
 const number = (key, label, value, more) => ({ key, label, value, type: 'number', ...more })
 const text = (key, label, value = '', more) => ({ key, label, value, type: 'text', ...more })
 const check = (key, label, value, more) => ({ key, label, value, type: 'checkbox', ...more })
@@ -89,8 +87,8 @@ const isBaseModification = ({ colorBy }) => colorBy.startsWith('basemod')
 
 const NEEDS = {
   typedPosition: { test: (_, isSinglePosition) => isSinglePosition, reason: 'For a single position typed in the box' },
-  reads: { test: s => s.showAlignments, reason: 'Turn on "Show reads"' },
-  coverage: { test: s => s.showCoverage, reason: 'Turn on "Show coverage"' },
+  reads: { test: s => s.showAlignments, reason: 'Turn on "Show alignment track"' },
+  coverage: { test: s => s.showCoverage, reason: 'Turn on "Show coverage track"' },
   genes: { test: s => s.showGenes, reason: 'Turn on "Show gene annotation"' },
   ideogram: { test: s => s.showIdeogram, reason: 'Turn on "Show ideogram"' },
   insertions: { test: s => s.showInsertions, reason: 'Turn on "Show insertions"' },
@@ -112,99 +110,155 @@ const NEEDS = {
 
 export const SETTING_GROUPS = [
   {
-    title: 'Read filters',
-    open: true,
-    settings: [
-      number('mapq', 'Min mapping quality', 0, { min: 0 }),
-      check('hideDuplicates', 'Hide duplicates', true),
-      check('hideFailed', 'Hide reads that failed QC', true),
-      check('hideSecondary', 'Hide secondary alignments', false),
-      check('hideSupplementary', 'Hide supplementary alignments', false),
-      number('samplingDepth', 'Max reads per 100 bp', 100000, { min: 1 }),
-      text('readGroup', 'Read group'),
-      text('samtoolsOptions', 'samtools options', '', { placeholder: '-d HP:1' }),
-    ],
-  },
-  {
-    title: 'View',
-    open: true,
-    settings: [
-      number('window', 'Position window (bp)', 200, { min: 20, needs: NEEDS.typedPosition }),
-      number('height', 'Image height (px)', Math.max(300, window.innerHeight - PAGE_HEIGHT_USED), { min: 100, needs: NEEDS.reads }),
-      choice('imageFormat', 'Image format', 'png', { png: 'PNG', svg: 'SVG' }),
-      choice('displayMode', 'Rows', 'FIT', ROW_MODES, { needs: NEEDS.reads }),
-      number('alignmentRowHeight', 'Row height (px)', 14, { min: 1, needs: NEEDS.reads, visible: s => s.displayMode === 'EXPANDED' }),
-      number('squishedRowHeight', 'Row height (px)', 3, { min: 1, needs: NEEDS.reads, visible: s => s.displayMode === 'SQUISHED' }),
-      check('showAlignments', 'Show reads', true),
-      check('showCoverage', 'Show coverage', true),
-    ],
-  },
-  {
-    title: 'Sort, color and group',
-    open: true,
+    level: 'basic',
+    tab: 'Alignments',
     needs: NEEDS.reads,
     settings: [
-      choice('sort', 'Sort by', 'BASE', SORT_ORDERS),
+      choice('displayMode', 'Display mode', 'FIT', ROW_MODES),
+      number('alignmentRowHeight', 'Row height (px)', 14, { min: 1, visible: s => s.displayMode === 'EXPANDED' }),
+      number('squishedRowHeight', 'Row height (px)', 3, { min: 1, visible: s => s.displayMode === 'SQUISHED' }),
+      choice('groupBy', 'Group alignments by', '', GROUP_MODES),
+      text('groupTag', 'Group tag', 'RG', { visible: s => s.groupBy === 'tag' }),
+      choice('sort', 'Sort alignments by', 'BASE', SORT_ORDERS),
       text('sortTag', 'Sort tag', 'HP', { visible: s => s.sort === 'TAG' }),
-      check('reverseSort', 'Reverse sort order', false),
-      choice('colorBy', 'Color by', 'unexpectedPair', COLOR_MODES, { resettable: true }),
+      check('reverseSort', 'Reverse sorting', false),
+      choice('colorBy', 'Color alignments by', 'unexpectedPair', COLOR_MODES, { resettable: true }),
       text('colorTag', 'Color tag', 'HP', { visible: s => s.colorBy === 'tag' }),
       choice('tagColorPallete', 'Tag colors', 'Set1', PALETTES, { visible: s => s.colorBy === 'tag' }),
-      text('modification', 'Modification code', '', { placeholder: 'all, or m, h, a', visible: isBaseModification }),
-      choice('groupBy', 'Group by', '', GROUP_MODES),
-      text('groupTag', 'Group tag', 'RG', { visible: s => s.groupBy === 'tag' }),
+      check('showMismatches', 'Show mismatched bases', true),
+      check('showAllBases', 'Show all bases', false),
+      check('hideSmallIndels', 'Hide small insertions', false, { needs: NEEDS.insertions }),
+      number('indelSizeThreshold', 'Insertion size threshold (bp)', 1, { min: 1, visible: s => s.hideSmallIndels }),
+      check('viewAsPairs', 'View as pairs', false),
     ],
   },
   {
-    title: 'Gene annotation (hg38)',
+    level: 'basic',
+    tab: 'Alignments',
+    settings: [
+      number('mapq', 'Mapping quality threshold', 0, { min: 0 }),
+      check('hideDuplicates', 'Filter duplicate reads', true),
+      check('showCenterGuide', 'Show center line', false),
+      check('showAlignments', 'Show alignment track', true),
+      check('showCoverage', 'Show coverage track', true),
+    ],
+  },
+  {
+    level: 'basic',
+    tab: 'Gene annotation (hg38)',
+    trackTypes: ['genes'],
     settings: [
       check('showGenes', 'Show gene annotation', true),
       choice('geneTranscripts', 'Annotation', 'ncbiRefSeqSelect', ANNOTATIONS, { needs: NEEDS.genes }),
-      choice('geneRows', 'Rows', 'EXPANDED', GENE_ROW_MODES, { needs: NEEDS.genes }),
-      number('geneHeight', 'Height (px)', '', { min: 20, placeholder: 'auto', needs: NEEDS.genes }),
-      check('geneStrandColors', 'Color by strand', false, { needs: NEEDS.genes }),
-      color('geneColor', 'Gene color', '#000096', { needs: NEEDS.genes }),
-      color('geneReverseColor', 'Reverse strand', '#960000', { visible: s => s.geneStrandColors }),
+      choice('geneRows', 'Display mode', 'EXPANDED', GENE_ROW_MODES, { needs: NEEDS.genes }),
     ],
   },
   {
-    title: 'Bases and indels',
+    level: 'basic',
+    tab: 'Variants (VCF)',
+    trackTypes: ['variant'],
+    settings: [
+      choice('variantRows', 'Display mode', 'EXPANDED', GENE_ROW_MODES, { option: 'displayMode' }),
+      check('variantGenotypes', 'Show genotypes', true, { option: 'showGenotypes' }),
+      check('variantSort', 'Sort samples by genotype', false, { option: 'sortSamples', needs: NEEDS.genotypes }),
+      text('variantColorBy', 'Color by INFO field', '', { placeholder: 'AF', option: 'colorBy' }),
+    ],
+  },
+  {
+    level: 'basic',
+    tab: 'Features (BED, GFF)',
+    trackTypes: ['annotation'],
+    settings: [
+      choice('featureRows', 'Display mode', 'EXPANDED', GENE_ROW_MODES, { option: 'displayMode' }),
+      text('featureColorBy', 'Color by attribute', '', { placeholder: 'gene_type', option: 'colorBy' }),
+    ],
+  },
+  {
+    level: 'basic',
+    tab: 'Signal (bigWig, bedGraph)',
+    trackTypes: ['wig'],
+    settings: [
+      choice('graphType', 'Graph type', 'bar', GRAPH_TYPES, { option: 'graphType' }),
+      choice('windowFunction', 'Summarize by', 'mean', WINDOW_FUNCTIONS, { option: 'windowFunction', note: 'Used when zoomed out' }),
+    ],
+  },
+  {
+    level: 'basic',
+    tab: 'Interactions (BEDPE)',
+    trackTypes: ['interact', 'interaction'],
+    settings: [
+      choice('arcOrientation', 'Arcs', 'UP', { UP: 'up', DOWN: 'down' }, { option: 'arcOrientation' }),
+      choice('arcType', 'Arc type', 'nested', ARC_TYPES, { option: 'arcType' }),
+    ],
+  },
+  {
+    level: 'basic',
+    tab: 'Segments and mutations (SEG, MAF)',
+    trackTypes: ['seg', 'mut'],
+    settings: [
+      choice('segmentRows', 'Display mode', 'EXPANDED', SEGMENT_ROW_MODES, { option: 'displayMode' }),
+    ],
+  },
+  {
+    level: 'basic',
+    tab: 'GWAS',
+    trackTypes: ['gwas'],
+    settings: [
+      number('dotSize', 'Dot size (px)', 3, { min: 1, option: 'dotSize' }),
+    ],
+  },
+  {
+    level: 'basic',
+    tab: 'Image',
+    settings: [
+      choice('imageFormat', 'Image format', 'png', { png: 'PNG', svg: 'SVG' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Read filters',
+    settings: [
+      check('hideFailed', 'Filter vendor failed reads', true),
+      check('hideSecondary', 'Filter secondary alignments', false),
+      check('hideSupplementary', 'Filter supplementary alignments', false),
+      text('readGroup', 'Read group'),
+      text('samtoolsOptions', 'samtools options', '', { placeholder: '-d HP:1' }),
+      number('samplingDepth', 'Max reads per 100 bp', 100000, { min: 1 }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Bases and indels',
     needs: NEEDS.reads,
     settings: [
-      check('showMismatches', 'Show mismatches', true),
-      check('showAllBases', 'Show all bases', false),
-      check('showSoftClips', 'Show soft clips', false),
+      check('showSoftClips', 'Show soft-clipped bases', false),
       check('showInsertions', 'Show insertions', true),
       check('showInsertionText', 'Label insertions', false, { needs: NEEDS.insertions }),
       check('showDeletionText', 'Label deletions', false),
-      check('hideSmallIndels', 'Hide small insertions', false, { needs: NEEDS.insertions }),
-      number('indelSizeThreshold', 'Small insertion (bp)', 1, { min: 1, visible: s => s.hideSmallIndels }),
-      number('baseModificationThreshold', 'Base mod. threshold', 0, { min: 0, needs: NEEDS.modificationColor }),
     ],
   },
   {
-    title: 'Read pairs',
+    level: 'advanced',
+    tab: 'Read pairs',
     needs: NEEDS.reads,
     settings: [
-      check('viewAsPairs', 'View as pairs', false),
       choice('expectedPairOrientation', 'Expected orientation', 'fr', { fr: 'fr', rf: 'rf', ff: 'ff' }, { needs: NEEDS.orientation }),
-      number('minTLEN', 'Min insert size', '', { min: 0, placeholder: 'auto', needs: NEEDS.insertSizeColor }),
-      number('maxTLEN', 'Max insert size', '', { min: 0, placeholder: 'auto', needs: NEEDS.insertSizeColor }),
+      number('minTLEN', 'Minimum insert size (bp)', '', { min: 0, placeholder: 'auto', needs: NEEDS.insertSizeColor }),
+      number('maxTLEN', 'Maximum insert size (bp)', '', { min: 0, placeholder: 'auto', needs: NEEDS.insertSizeColor }),
     ],
   },
   {
-    title: 'Coverage',
-    needs: NEEDS.coverage,
+    level: 'advanced',
+    tab: 'Base modifications',
+    needs: NEEDS.reads,
     settings: [
-      number('coverageTrackHeight', 'Coverage height (px)', 50, { min: 10 }),
-      number('max', 'Axis maximum', '', { min: 1, placeholder: 'auto' }),
-      number('min', 'Axis minimum', '', { min: 0, placeholder: '0', visible: s => s.max !== '' }),
-      check('sameCoverageScale', 'Same axis for all files', false, { visible: s => s.max === '' }),
-      number('alleleFreqThreshold', 'Allele color threshold', 0.2, { min: 0 }),
+      text('modification', 'Modification code', '', { placeholder: 'all, or m, h, a', needs: NEEDS.modificationColor }),
+      number('baseModificationThreshold', 'Base modification threshold', 0, { min: 0, needs: NEEDS.modificationColor }),
     ],
   },
   {
-    title: 'Highlight reads',
+    level: 'advanced',
+    tab: 'Highlight reads',
     needs: NEEDS.reads,
     settings: [
       text('highlight', 'Read names'),
@@ -212,12 +266,144 @@ export const SETTING_GROUPS = [
     ],
   },
   {
-    title: 'Colors',
+    level: 'advanced',
+    tab: 'Heights',
+    settings: [
+      number('readsHeight', 'Read track (px)', '', { min: 50, placeholder: 'auto' }),
+      number('coverageTrackHeight', 'Coverage (px)', 50, { min: 10, needs: NEEDS.coverage }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Heights',
+    trackTypes: ['genes'],
+    settings: [
+      number('geneHeight', 'Gene annotation (px)', '', { min: 20, placeholder: 'auto', needs: NEEDS.genes }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Heights',
+    trackTypes: ['variant'],
+    settings: [
+      number('variantTrackHeight', 'Variant track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('variantHeight', 'Variant row (px)', 10, { min: 1, option: 'expandedVariantHeight', visible: s => s.variantRows !== 'SQUISHED' }),
+      number('variantSquishedHeight', 'Variant row (px)', 2, { min: 1, option: 'squishedVariantHeight', visible: s => s.variantRows === 'SQUISHED' }),
+      number('genotypeHeight', 'Genotype row (px)', 10, { min: 1, option: 'expandedCallHeight', needs: NEEDS.genotypes, visible: s => s.variantRows !== 'SQUISHED' }),
+      number('genotypeSquishedHeight', 'Genotype row (px)', 1, { min: 1, option: 'squishedCallHeight', needs: NEEDS.genotypes, visible: s => s.variantRows === 'SQUISHED' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Heights',
+    trackTypes: ['annotation'],
+    settings: [
+      number('featureTrackHeight', 'Feature track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('featureExpandedHeight', 'Feature row (px)', 30, { min: 15, option: 'expandedRowHeight', visible: s => s.featureRows === 'EXPANDED' }),
+      number('featureSquishedHeight', 'Feature row (px)', 15, { min: 5, option: 'squishedRowHeight', visible: s => s.featureRows === 'SQUISHED' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Heights',
+    trackTypes: ['wig'],
+    settings: [
+      number('signalTrackHeight', 'Signal track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Heights',
+    trackTypes: ['interact', 'interaction'],
+    settings: [
+      number('interactionTrackHeight', 'Interaction track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Heights',
+    trackTypes: ['seg', 'mut'],
+    settings: [
+      number('segmentTrackHeight', 'Segment track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('segmentExpandedHeight', 'Segment row (px)', 13, { min: 1, option: 'expandedRowHeight', visible: s => s.segmentRows === 'EXPANDED' }),
+      number('segmentSquishedHeight', 'Segment row (px)', 2, { min: 1, option: 'squishedRowHeight', visible: s => s.segmentRows === 'SQUISHED' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Heights',
+    trackTypes: ['gwas'],
+    settings: [
+      number('gwasTrackHeight', 'GWAS track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Axis and scale',
+    needs: NEEDS.coverage,
+    settings: [
+      number('max', 'Coverage maximum', '', { min: 1, placeholder: 'auto' }),
+      number('min', 'Coverage minimum', '', { min: 0, placeholder: '0', visible: s => s.max !== '' }),
+      check('sameCoverageScale', 'Same coverage axis for all files', false, { visible: s => s.max === '' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Axis and scale',
+    trackTypes: ['wig'],
+    settings: [
+      number('signalMax', 'Signal maximum', '', { placeholder: 'auto', option: 'max' }),
+      number('signalMin', 'Signal minimum', '', { placeholder: '0', option: 'min', visible: s => s.signalMax !== '' }),
+      check('sameSignalScale', 'Same signal axis for all files', false, { option: 'sameScale', visible: s => s.signalMax === '' }),
+      check('signalLogScale', 'Signal on a log scale', false, { option: 'logScale' }),
+      check('flipAxis', 'Flip the signal axis', false, { option: 'flipAxis' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Axis and scale',
+    trackTypes: ['gwas'],
+    settings: [
+      number('gwasMax', 'GWAS maximum', '', { placeholder: 'auto', option: 'max' }),
+      number('gwasMin', 'GWAS minimum', '', { placeholder: '0', option: 'min', visible: s => s.gwasMax !== '' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Lines and shading',
+    trackTypes: ['annotation'],
+    settings: [
+      check('featureUseScore', 'Shade features by score', false, { option: 'useScore' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Lines and shading',
+    trackTypes: ['wig'],
+    settings: [
+      number('lineWidth', 'Signal line width (px)', 2, { min: 1, option: 'lineWidth', visible: s => s.graphType === 'line' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Lines and shading',
+    trackTypes: ['interact', 'interaction'],
+    settings: [
+      check('showBlocks', 'Show interaction blocks', true, { option: 'showBlocks' }),
+      number('thickness', 'Arc line width (px)', 1, { min: 1, option: 'thickness' }),
+      number('arcAlpha', 'Arc opacity (0 to 1)', 0.02, { min: 0, option: 'alpha', note: 'Nested arcs: only those wider than the view' }),
+      check('arcUseScore', 'Shade arcs by score', false, { option: 'useScore' }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Colors',
     settings: [
       color('color', 'Reads', '#b9b9b9', { needs: [NEEDS.reads, NEEDS.plainColor] }),
       color('coverageColor', 'Coverage', '#969696', { needs: NEEDS.coverage }),
-      color('posStrandColor', 'Forward strand', '#e69696', { needs: [NEEDS.reads, NEEDS.strandColor] }),
-      color('negStrandColor', 'Reverse strand', '#9696e6', { needs: [NEEDS.reads, NEEDS.strandColor] }),
+      number('alleleFreqThreshold', 'Coverage allele-fraction threshold', 0.2, { min: 0, needs: NEEDS.coverage }),
+      color('posStrandColor', 'Reads, forward strand', '#e69696', { needs: [NEEDS.reads, NEEDS.strandColor] }),
+      color('negStrandColor', 'Reads, reverse strand', '#9696e6', { needs: [NEEDS.reads, NEEDS.strandColor] }),
       color('baseModPosStrandColor', 'Base mod., forward', '#c3c3c3', { needs: [NEEDS.reads, NEEDS.modificationColor] }),
       color('baseModNegStrandColor', 'Base mod., reverse', '#c3d2c3', { needs: [NEEDS.reads, NEEDS.modificationColor] }),
       color('insertionColor', 'Insertion', '#8a5ea1', { needs: [NEEDS.reads, NEEDS.insertions] }),
@@ -234,119 +420,86 @@ export const SETTING_GROUPS = [
     ],
   },
   {
-    title: 'Variant tracks (VCF)',
+    level: 'advanced',
+    tab: 'Colors',
+    trackTypes: ['genes'],
+    settings: [
+      check('geneStrandColors', 'Color genes by strand', false, { needs: NEEDS.genes }),
+      color('geneColor', 'Genes', '#000096', { needs: NEEDS.genes }),
+      color('geneReverseColor', 'Genes, reverse strand', '#960000', { visible: s => s.geneStrandColors }),
+    ],
+  },
+  {
+    level: 'advanced',
+    tab: 'Colors',
     trackTypes: ['variant'],
     settings: [
-      choice('variantRows', 'Rows', 'EXPANDED', GENE_ROW_MODES, { option: 'displayMode' }),
-      number('variantTrackHeight', 'Track height (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
-      check('variantGenotypes', 'Show genotypes', true, { option: 'showGenotypes' }),
-      check('variantSort', 'Sort samples by genotype', false, { option: 'sortSamples', needs: NEEDS.genotypes }),
       color('variantColor', 'Variants', '#000096', { option: 'color', needs: NEEDS.variantColor }),
-      text('variantColorBy', 'Color by INFO field', '', { placeholder: 'AF', option: 'colorBy' }),
       color('variantRefColor', 'Reference (AF)', '#0000dc', { option: 'refColor', needs: NEEDS.alleleFrequency }),
       color('variantAltColor', 'Alternate (AF)', '#ff0000', { option: 'altColor', needs: NEEDS.alleleFrequency }),
       color('homrefColor', 'Homozygous reference', '#c8c8c8', { option: 'homrefColor', needs: NEEDS.genotypes }),
       color('hetvarColor', 'Heterozygous', '#220cfd', { option: 'hetvarColor', needs: NEEDS.genotypes }),
       color('homvarColor', 'Homozygous variant', '#11f8fe', { option: 'homvarColor', needs: NEEDS.genotypes }),
       color('noCallColor', 'No call', '#e1e1e1', { option: 'noCallColor', needs: NEEDS.genotypes }),
-      number('variantHeight', 'Variant height (px)', 10, { min: 1, option: 'expandedVariantHeight', visible: s => s.variantRows !== 'SQUISHED' }),
-      number('variantSquishedHeight', 'Variant height (px)', 2, { min: 1, option: 'squishedVariantHeight', visible: s => s.variantRows === 'SQUISHED' }),
-      number('genotypeHeight', 'Genotype height (px)', 10, { min: 1, option: 'expandedCallHeight', needs: NEEDS.genotypes, visible: s => s.variantRows !== 'SQUISHED' }),
-      number('genotypeSquishedHeight', 'Genotype height (px)', 1, { min: 1, option: 'squishedCallHeight', needs: NEEDS.genotypes, visible: s => s.variantRows === 'SQUISHED' }),
     ],
   },
   {
-    title: 'Feature tracks (BED, GFF)',
+    level: 'advanced',
+    tab: 'Colors',
     trackTypes: ['annotation'],
     settings: [
-      choice('featureRows', 'Rows', 'EXPANDED', GENE_ROW_MODES, { option: 'displayMode' }),
-      number('featureTrackHeight', 'Track height (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
-      number('featureExpandedHeight', 'Row height (px)', 30, { min: 15, option: 'expandedRowHeight', visible: s => s.featureRows === 'EXPANDED' }),
-      number('featureSquishedHeight', 'Row height (px)', 15, { min: 5, option: 'squishedRowHeight', visible: s => s.featureRows === 'SQUISHED' }),
       color('featureColor', 'Features', '#000096', { option: 'color', needs: NEEDS.featureColor }),
-      color('featureReverseColor', 'Reverse strand', '#000096', { option: 'altColor', needs: NEEDS.featureColor }),
-      text('featureColorBy', 'Color by attribute', '', { placeholder: 'gene_type', option: 'colorBy' }),
-      check('featureUseScore', 'Shade by score', false, { option: 'useScore' }),
+      color('featureReverseColor', 'Features, reverse strand', '#000096', { option: 'altColor', needs: NEEDS.featureColor }),
     ],
   },
   {
-    title: 'Signal tracks (bigWig, bedGraph)',
+    level: 'advanced',
+    tab: 'Colors',
     trackTypes: ['wig'],
     settings: [
-      choice('graphType', 'Graph type', 'bar', GRAPH_TYPES, { option: 'graphType' }),
-      choice('windowFunction', 'Summarize by', 'mean', WINDOW_FUNCTIONS, { option: 'windowFunction', note: 'Used when zoomed out' }),
-      number('signalTrackHeight', 'Track height (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
-      number('signalMax', 'Axis maximum', '', { placeholder: 'auto', option: 'max' }),
-      number('signalMin', 'Axis minimum', '', { placeholder: '0', option: 'min', visible: s => s.signalMax !== '' }),
-      check('sameSignalScale', 'Same axis for all files', false, { option: 'sameScale', visible: s => s.signalMax === '' }),
-      check('signalLogScale', 'Log scale', false, { option: 'logScale' }),
-      check('flipAxis', 'Flip the axis', false, { option: 'flipAxis' }),
-      color('signalColor', 'Positive values', '#969696', { option: 'color', needs: NEEDS.signalColor }),
-      color('signalNegativeColor', 'Negative values', '#969696', { option: 'altColor', needs: NEEDS.signalColor }),
-      number('lineWidth', 'Line width (px)', 2, { min: 1, option: 'lineWidth', visible: s => s.graphType === 'line' }),
+      color('signalColor', 'Signal, positive values', '#969696', { option: 'color', needs: NEEDS.signalColor }),
+      color('signalNegativeColor', 'Signal, negative values', '#969696', { option: 'altColor', needs: NEEDS.signalColor }),
     ],
   },
   {
-    title: 'Interaction tracks (BEDPE)',
+    level: 'advanced',
+    tab: 'Colors',
     trackTypes: ['interact', 'interaction'],
     settings: [
-      choice('arcOrientation', 'Arcs', 'UP', { UP: 'up', DOWN: 'down' }, { option: 'arcOrientation' }),
-      choice('arcType', 'Arc type', 'nested', ARC_TYPES, { option: 'arcType' }),
-      number('interactionTrackHeight', 'Track height (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
-      check('showBlocks', 'Show blocks', true, { option: 'showBlocks' }),
-      number('thickness', 'Line width (px)', 1, { min: 1, option: 'thickness' }),
-      number('arcAlpha', 'Opacity (0 to 1)', 0.02, { min: 0, option: 'alpha', note: 'Nested arcs: only those wider than the view' }),
-      check('arcUseScore', 'Shade by score', false, { option: 'useScore' }),
-      color('interactionColor', 'Arcs', '#b41989', { option: 'color' }),
+      color('interactionColor', 'Interaction arcs', '#b41989', { option: 'color' }),
     ],
   },
   {
-    title: 'Segment and mutation tracks (SEG, MAF)',
-    trackTypes: ['seg', 'mut'],
+    level: 'advanced',
+    tab: 'Page elements',
     settings: [
-      choice('segmentRows', 'Rows', 'EXPANDED', SEGMENT_ROW_MODES, { option: 'displayMode' }),
-      number('segmentExpandedHeight', 'Row height (px)', 13, { min: 1, option: 'expandedRowHeight', visible: s => s.segmentRows === 'EXPANDED' }),
-      number('segmentSquishedHeight', 'Row height (px)', 2, { min: 1, option: 'squishedRowHeight', visible: s => s.segmentRows === 'SQUISHED' }),
-      number('segmentTrackHeight', 'Track height (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
-    ],
-  },
-  {
-    title: 'GWAS tracks',
-    trackTypes: ['gwas'],
-    settings: [
-      number('gwasTrackHeight', 'Track height (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
-      number('dotSize', 'Dot size (px)', 3, { min: 1, option: 'dotSize' }),
-      number('gwasMax', 'Axis maximum', '', { placeholder: 'auto', option: 'max' }),
-      number('gwasMin', 'Axis minimum', '', { placeholder: '0', option: 'min', visible: s => s.gwasMax !== '' }),
-    ],
-  },
-  {
-    title: 'Page elements',
-    settings: [
-      check('showTrackLabels', 'Show track names', true),
       check('showRuler', 'Show ruler', true),
       check('showSequence', 'Show reference sequence', true),
       check('showIdeogram', 'Show ideogram (hg38)', true),
       check('showCytobandNames', 'Show band names', false, { needs: NEEDS.ideogram }),
-      check('showCenterGuide', 'Show center line', false),
+      check('showTrackLabels', 'Show track names', true),
       check('showCursorLine', 'Show line under the mouse', true),
+      number('window', 'Position window (bp)', 200, { min: 20, needs: NEEDS.typedPosition }),
     ],
   },
 ]
 
-const allSettings = SETTING_GROUPS.flatMap(group => group.settings)
+export const LEVELS = [
+  { level: 'basic', title: 'Basic options' },
+  { level: 'advanced', title: 'Advanced options' },
+]
 
-const GENE_SETTINGS = SETTING_GROUPS.find(({ title }) => title === 'Gene annotation (hg38)').settings.map(({ key }) => key)
+const allSettings = SETTING_GROUPS.flatMap(group => group.settings)
 
 const TRACK_GROUPS = SETTING_GROUPS.filter(({ trackTypes }) => trackTypes)
 const TRACK_SETTINGS = TRACK_GROUPS.flatMap(({ settings }) => settings.map(({ key }) => key))
-const NOT_ABOUT_READS = new Set([...GENE_SETTINGS, ...TRACK_SETTINGS])
+const NOT_ABOUT_READS = new Set(['readsHeight', ...TRACK_SETTINGS])
 
 export const onlyReadSettings = settings => Object.fromEntries(Object.entries(settings).filter(([key]) => !NOT_ABOUT_READS.has(key)))
 
 export function changedTrackOptions(type, settings) {
-  const group = TRACK_GROUPS.find(({ trackTypes }) => trackTypes.includes(type))
-  return Object.fromEntries((group?.settings ?? [])
+  const options = TRACK_GROUPS.filter(({ trackTypes }) => trackTypes.includes(type)).flatMap(({ settings: own }) => own)
+  return Object.fromEntries(options
     .filter(({ key, value }) => settings[key] !== value)
     .map(({ key, option }) => [option, settings[key]]))
 }
@@ -356,7 +509,7 @@ export const choicesOf = key => allSettings.find(setting => setting.key === key)
 export const DEFAULTS = Object.fromEntries(allSettings.map(({ key, value }) => [key, value]))
 
 const HANDLED_BY_APP = new Set([
-  'window', 'height', 'imageFormat', 'displayMode', 'mapq', 'hideDuplicates', 'hideFailed', 'hideSecondary', 'hideSupplementary',
+  'window', 'imageFormat', 'displayMode', 'mapq', 'hideDuplicates', 'hideFailed', 'hideSecondary', 'hideSupplementary',
   'readGroup', 'samtoolsOptions', 'sort', 'sortTag', 'reverseSort', 'colorBy', 'colorTag', 'groupBy', 'groupTag',
   'highlight', 'showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram',
   'showCenterGuide', 'showCursorLine', 'showCytobandNames',

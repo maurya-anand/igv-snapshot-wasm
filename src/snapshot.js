@@ -2,7 +2,7 @@ import { downloadGenes } from './genes.js'
 import { atLeastMinWidth } from './locus.js'
 import { choicesOf, onlyReadSettings, samtoolsFilters } from './settings.js'
 import { contigName, countReads, cutReads } from './samtools.js'
-import { MAX_VISIBLE_WINDOW, addGenes, draw, exportPng, exportSvg, growTracks, needsGenes, placeTracks, showLocus, styleExtraTracks, styleGenes } from './viewer.js'
+import { MAX_VISIBLE_WINDOW, addGenes, draw, exportPng, exportSvg, fitTracks, growTracks, loadedTrackTypes, needsGenes, placeTracks, showLocus, styleExtraTracks, styleGenes } from './viewer.js'
 
 let queue = Promise.resolve()
 let latest = 0
@@ -50,8 +50,9 @@ async function render(request) {
     if (shown.moved !== view && locus) await showLocus(locus)
     shown.moved = view
     placeTracks(request)
-    await styleExtraTracks(settings, position)
+    await styleExtraTracks(request, position)
     styleGenes(request)
+    fitTracks(request)
     return shown
   }
 
@@ -74,6 +75,7 @@ async function render(request) {
     },
   })
   styleGenes(request)
+  fitTracks(request)
   shown = { key, cut, moved: view, warnings: buildWarnings(bams, reference, position, result), position, filters, result }
   return shown
 }
@@ -121,7 +123,7 @@ export function showSnapshot(request) {
     if (id !== latest) return
     const { position, warnings } = await render(request)
     addGenesLater(request, id)
-    return { warnings, tooWide: isTooWide(currentLocus(request, position)) }
+    return { warnings, trackTypes: loadedTrackTypes(), tooWide: isTooWide(currentLocus(request, position)) }
   })
 }
 

@@ -1,7 +1,7 @@
 import PopupMenu from './PopupMenu.jsx'
 import { choicesOf } from './settings.js'
 
-const CHOICES = { geneRows: 'Rows', geneTranscripts: 'Annotation' }
+const CHOICES = { geneRows: 'Display mode', geneTranscripts: 'Annotation' }
 
 export default function GeneMenu({ menu, settings, onChange, onClose }) {
   const pick = (key, value) => () => {

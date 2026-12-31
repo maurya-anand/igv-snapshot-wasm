@@ -1,8 +1,8 @@
 import PopupMenu from './PopupMenu.jsx'
 import { choicesOf } from './settings.js'
 
-const CHOICES = { sort: 'Sort by', colorBy: 'Color by', groupBy: 'Group by', displayMode: 'Rows' }
-const SWITCHES = { viewAsPairs: 'View as pairs', showSoftClips: 'Show soft clips', showAllBases: 'Show all bases' }
+const CHOICES = { groupBy: 'Group alignments by', sort: 'Sort alignments by', colorBy: 'Color alignments by', displayMode: 'Display mode' }
+const SWITCHES = { viewAsPairs: 'View as pairs', showSoftClips: 'Show soft-clipped bases', showAllBases: 'Show all bases' }
 
 export default function ReadMenu({ menu, settings, onChange, onSortAt, onMate, onClose }) {
   const { x, y, chr, position, mate } = menu

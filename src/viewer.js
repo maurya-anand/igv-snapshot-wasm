@@ -4,14 +4,16 @@ import { changedTrackOptions, choicesOf, trackSettings } from './settings.js'
 const NO_RULER = { track: { height: 0 }, setTrackHeight() {} }
 const BROWSER_SETTINGS = ['showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram', 'showCytobandNames', 'showCenterGuide']
 export const MAX_VISIBLE_WINDOW = 100000
+const MAX_ANNOTATION_WINDOW = 10000000
 const TOUCH_MARGIN = 14
 const SEQUENCE = 'sequence'
 const GENE_TRACK = 'genes'
 const readsTrack = id => `reads-${id}`
 const extraTrack = id => `extra-${id}`
-const MIN_TRACK_HEIGHT = 150
+const MIN_TRACK_HEIGHT = 100
 const MIN_GENE_HEIGHT = 45
 const MAX_GENE_HEIGHT = 300
+const TRACK_GAP = 5
 const MAX_IMAGE_PIXELS = 32000
 const CAPTION_MARGIN = 12
 const CAPTION_LINE = 18
@@ -21,6 +23,9 @@ const MAX_ROW_HEIGHT = 24
 let browser
 let browserKey
 let tracks = []
+let viewElement
+let fitted
+let isExporting = false
 let drawing = false
 let touched = false
 let pressed = false
@@ -28,6 +33,7 @@ let onMove = () => {}
 let hasCursorLine = false
 let popupObserver
 let genes
+let geneHeight = MIN_GENE_HEIGHT
 let ranks = new Map()
 let onArrange = () => {}
 let dragged
@@ -170,6 +176,9 @@ async function openBrowser(container, reference, settings) {
   genes = undefined
   extraTracks.clear()
   container.replaceChildren()
+  viewElement = container
+  heightChanges.disconnect()
+  heightChanges.observe(container)
   container.onpointerdown = () => { touched = pressed = true }
   container.onpointermove = followMouse
   container.onpointerleave = () => showCursorLine(false)
@@ -185,6 +194,7 @@ async function openBrowser(container, reference, settings) {
   })
   Object.defineProperty(browser, 'rulerTrackView', { get: () => browser?.getRulerTrackView() ?? NO_RULER })
   keepPopupsOnScreen(container)
+  heightChanges.observe(browser.columnContainer)
   browserKey = key
   browser.on('locuschange', () => {
     announceLocus()
@@ -218,17 +228,65 @@ function keepSorted(track) {
   }
 }
 
-function fitRows(track, height) {
-  const reads = track.alignmentTrack
-  const container = track.trackView.viewports[0].cachedFeatures
-  if (!container?.packedGroups) return
-  const rows = [...container.packedGroups.values()].reduce((total, group) => total + group.rows.length, 0)
-  if (!rows) return
-  const spacing = track.computePixelHeight(container) - rows * reads.alignmentRowHeight
-  reads.alignmentRowHeight = Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, (height - spacing) / rows))
-  track.trackView.checkContentHeight()
-  track.trackView.repaintViews()
+function measureReads(track, largestRow) {
+  const { alignmentTrack, trackView } = track
+  const container = trackView.viewports[0].cachedFeatures
+  if (!container?.packedGroups) return { rows: 0, spacing: 0, needed: 0 }
+  const { start, end } = frame()
+  const isInView = read => read.start < end && read.start + read.lengthOnRef > start
+  const rowHeight = alignmentTrack.displayMode === 'SQUISHED' ? alignmentTrack.squishedRowHeight : alignmentTrack.alignmentRowHeight
+  let total = 0
+  let rows = 0
+  if (track.showAlignments) {
+    for (const group of container.packedGroups.values()) {
+      const last = group.rows.findLastIndex(row => row.alignments.some(isInView))
+      if (last >= 0) rows = total + last + 1
+      total += group.rows.length
+    }
+  }
+  const spacing = track.computePixelHeight(container) - total * rowHeight
+  return { rows, spacing, needed: Math.ceil(spacing + rows * (largestRow ?? rowHeight)) }
 }
+
+function shareHeight(needs, available) {
+  const heights = []
+  const smallestFirst = needs.map((_, i) => i).sort((a, b) => needs[a] - needs[b])
+  smallestFirst.forEach((i, done) => {
+    const share = Math.floor(available / (needs.length - done))
+    heights[i] = Math.max(MIN_TRACK_HEIGHT, Math.min(needs[i], share))
+    available -= heights[i]
+  })
+  return heights
+}
+
+export function fitTracks(request = fitted) {
+  fitted = request
+  if (!request || !tracks.length) return
+  const { settings, bams, heights: ownHeights } = request
+  const wanted = tracks.map(track => ownHeights.get(bams.find(({ id }) => readsTrack(id) === track.id)?.file) || settings.readsHeight)
+  const fitsRows = settings.displayMode === 'FIT'
+  const measured = tracks.map(track => measureReads(track, fitsRows ? MAX_ROW_HEIGHT : undefined))
+  const columns = browser.columnContainer.getBoundingClientRect()
+  const top = columns.top - viewElement.getBoundingClientRect().top + viewElement.scrollTop
+  const otherTracks = columns.height - tracks.reduce((sum, { height }) => sum + height, 0)
+  const awaitedGenes = settings.showGenes && !genes && browser.genome.id === HG38.id ? geneHeight + TRACK_GAP : 0
+  const free = Math.floor(viewElement.clientHeight - top - otherTracks - awaitedGenes)
+  const automatic = measured.filter((_, i) => !wanted[i])
+  const shared = shareHeight(automatic.map(({ needed }) => needed), free - wanted.reduce((sum, height) => sum + Number(height), 0))
+  const heights = measured.map((track, i) => wanted[i] || shared[automatic.indexOf(track)])
+  tracks.forEach((track, i) => {
+    const { rows, spacing } = measured[i]
+    const reads = track.alignmentTrack
+    const rowHeight = fitsRows && rows ? Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, (heights[i] - spacing) / rows)) : reads.alignmentRowHeight
+    if (track.height === heights[i] && reads.alignmentRowHeight === rowHeight) return
+    reads.alignmentRowHeight = rowHeight
+    track.trackView.setTrackHeight(heights[i], true)
+    track.trackView.checkContentHeight()
+    track.trackView.repaintViews()
+  })
+}
+
+const heightChanges = new ResizeObserver(() => requestAnimationFrame(() => { if (!isExporting) fitTracks() }))
 
 function arrange(ids, order) {
   const arranged = order.filter(id => ids.includes(id))
@@ -285,11 +343,12 @@ export function dropTrack() {
   onArrange([...ranks.keys()])
 }
 
-async function loadExtraTrack({ id, file, index }) {
+async function loadExtraTrack({ id, name, file, index }) {
   try {
-    const track = await browser.loadTrack({ id: extraTrack(id), order: ranks.get(extraTrack(id)), name: file.name, url: file, indexURL: index, indexed: Boolean(index) })
-    if (track.visibilityWindow > 0 && track.visibilityWindow < MAX_VISIBLE_WINDOW) {
-      track.visibilityWindow = MAX_VISIBLE_WINDOW
+    const track = await browser.loadTrack({ id: extraTrack(id), order: ranks.get(extraTrack(id)), name: name ?? file.name, url: file, indexURL: index, indexed: Boolean(index) })
+    const smallestWindow = name && track.type === 'annotation' ? MAX_ANNOTATION_WINDOW : MAX_VISIBLE_WINDOW
+    if (track.visibilityWindow > 0 && track.visibilityWindow < smallestWindow) {
+      track.visibilityWindow = smallestWindow
       await track.trackView.updateViews()
     }
     if (track.type === 'interact') prepareInteractions(track)
@@ -319,7 +378,7 @@ function prepareFeatures(track) {
 
 async function sortSamples(track, settings, { chr, start, end, wholeGenome }) {
   if (track.type !== 'variant' || !track.sampleKeys) return
-  track.sampleKeys = [...track.header.sampleNameMap.keys()]
+  track.sampleKeys = [...(track.header.sampleNameMap?.keys() ?? [])]
   if (settings.variantSort && !wholeGenome) await track.sortSamplesByGenotype({ chr, start: start - 1, end, direction: 1 })
   track.trackView.repaintViews()
 }
@@ -331,11 +390,12 @@ function setScale(track, { max, min, sameScale }) {
   track.dataRange = { min: Number(min ?? 0), max }
 }
 
-export async function styleExtraTracks(settings, position) {
-  const changed = [...extraTracks.values()].filter(extra => {
+export async function styleExtraTracks({ settings, heights }, position) {
+  const changed = [...extraTracks].filter(([{ file }, extra]) => {
     const { track, styled } = extra
     if (!track) return false
-    const options = changedTrackOptions(track.type, settings)
+    const ownHeight = heights.get(file)
+    const options = { ...changedTrackOptions(track.type, settings), ...(ownHeight && { height: ownHeight }) }
     extra.styled = JSON.stringify(options)
     if (extra.styled === styled) return false
     Object.assign(track, extra.original)
@@ -351,7 +411,7 @@ export async function styleExtraTracks(settings, position) {
     return true
   })
   if (changed.length) await browser.updateViews()
-  changed.forEach(({ track }) => {
+  changed.forEach(([, { track }]) => {
     track.trackView.checkContentHeight()
     track.trackView.repaintViews()
   })
@@ -360,7 +420,10 @@ export async function styleExtraTracks(settings, position) {
   }
 }
 
-async function showExtraTracks(wanted, settings, position) {
+export const loadedTrackTypes = () => [...extraTracks.values()].flatMap(({ track }) => track?.type ?? [])
+
+async function showExtraTracks(request, position) {
+  const wanted = request.extras
   for (const [extra, { track }] of extraTracks) {
     if (wanted.includes(extra)) continue
     if (track) browser.removeTrack(track)
@@ -369,7 +432,7 @@ async function showExtraTracks(wanted, settings, position) {
   for (const extra of wanted) {
     if (!extraTracks.has(extra)) extraTracks.set(extra, await loadExtraTrack(extra))
   }
-  await styleExtraTracks(settings, position)
+  await styleExtraTracks(request, position)
   return [...extraTracks.values()].map(({ problem }) => problem).filter(Boolean)
 }
 
@@ -396,8 +459,8 @@ export function styleGenes(request) {
   track.color = settings.geneColor
   track.altColor = settings.geneStrandColors ? settings.geneReverseColor : undefined
   const needed = track.computePixelHeight(genesInView(track))
-  const height = settings.geneHeight || Math.min(MAX_GENE_HEIGHT, Math.max(MIN_GENE_HEIGHT, needed))
-  track.trackView.setTrackHeight(height, true)
+  geneHeight = settings.geneHeight || Math.min(MAX_GENE_HEIGHT, Math.max(MIN_GENE_HEIGHT, needed))
+  track.trackView.setTrackHeight(geneHeight, true)
   track.trackView.checkContentHeight()
   track.trackView.repaintViews()
 }
@@ -410,21 +473,24 @@ export async function addGenes(request, file) {
   const track = await browser.loadTrack({ ...GENES, name: choicesOf('geneTranscripts')[table], url: file, order: ranks.get(GENE_TRACK) })
   genes = { table, track }
   styleGenes(request)
+  fitTracks(request)
 }
 
-export async function draw({ container, reference, settings, position, locus, samples, bams, extras, order, handleMove, handleOrder }) {
+export async function draw(request) {
+  const { container, reference, settings, position, locus, samples, handleMove } = request
   drawing = true
   touched = false
+  fitted = request
   try {
     await openBrowser(container, reference, settings)
+    const lastHeights = new Map(tracks.map(({ id, height }) => [id, height]))
     tracks.forEach(track => browser.removeTrack(track))
     tracks = []
-    placeTracks({ bams, extras, order, handleOrder })
+    placeTracks(request)
     const chromosome = await browser.genome.loadChromosome(position.chr)
     if (!chromosome) throw new Error(`${position.chr} is not in ${reference.name}.`)
     if (position.start > chromosome.bpLength) throw new Error(`Past the end of ${position.chr} in ${reference.name}.`)
     await browser.search(locus ? `${locus.chr}:${locus.start}-${locus.end}` : position.chr)
-    const height = Math.max(Math.min(settings.height, MIN_TRACK_HEIGHT), Math.floor(settings.height / samples.length))
     for (const { id, name, file } of samples) {
       const track = await browser.loadTrack({
         ...trackSettings(settings, position),
@@ -435,18 +501,16 @@ export async function draw({ container, reference, settings, position, locus, sa
         name,
         url: file,
         indexed: false,
-        height,
+        height: lastHeights.get(readsTrack(id)) ?? MIN_TRACK_HEIGHT,
         minHeight: 20,
-        maxHeight: height,
         autoHeight: false,
         visibilityWindow: MAX_VISIBLE_WINDOW,
       })
       tracks.push(track)
       if (!position.wholeGenome) sortReads(track, settings, position)
       keepSorted(track)
-      if (settings.displayMode === 'FIT') fitRows(track, height)
     }
-    const trackProblems = await showExtraTracks(extras, settings, position)
+    const trackProblems = await showExtraTracks(request, position)
     browser.doShowCenterLine = settings.showCenterGuide && !position.wholeGenome
     browser.setCenterLineVisibility(browser.doShowCenterLine)
     hasCursorLine = settings.showCursorLine && !position.wholeGenome
@@ -463,17 +527,21 @@ export async function draw({ container, reference, settings, position, locus, sa
 }
 
 export function growTracks() {
+  isExporting = true
   const cutOff = movableViews()
-    .map(view => ({ view, height: view.track.height, needed: view.maxViewportContentHeight() }))
+    .map(view => ({ view, height: view.track.height, needed: tracks.includes(view.track) ? measureReads(view.track).needed : view.maxViewportContentHeight() }))
     .filter(({ view, height, needed }) => view.track.id !== SEQUENCE && needed > height)
   cutOff.forEach(({ view, needed }) => {
     view.setTop(0)
     view.setTrackHeight(needed, true)
   })
-  return () => cutOff.forEach(({ view, height }) => {
-    view.setTrackHeight(height, true)
-    view.checkContentHeight()
-  })
+  return () => {
+    cutOff.forEach(({ view, height }) => {
+      view.setTrackHeight(height, true)
+      view.checkContentHeight()
+    })
+    isExporting = false
+  }
 }
 
 function centerLines(columns) {

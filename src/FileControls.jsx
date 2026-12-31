@@ -1,3 +1,5 @@
+import TypedField from './TypedField.jsx'
+
 export function FileButton({ label, text, className = 'button', accept, multiple, disabled, onChoose }) {
   return (
     <label className={className}>
@@ -18,11 +20,23 @@ export function FileButton({ label, text, className = 'button', accept, multiple
   )
 }
 
-export function FileName({ name, disabled, onRemove }) {
+export function FileName({ name, disabled, onRemove, children }) {
   return (
     <div className="file-name">
       <span title={name}>{name}</span>
+      {children}
       <button aria-label={`Remove ${name}`} disabled={disabled} onClick={onRemove}>×</button>
     </div>
+  )
+}
+
+export function TrackHeight({ name, min, value = '', disabled, onChange }) {
+  return (
+    <TypedField
+      setting={{ type: 'number', min, value: '', placeholder: 'auto', description: `Height of ${name} (px)` }}
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+    />
   )
 }

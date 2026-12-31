@@ -75,7 +75,7 @@ async function openBam(file, index) {
     line.match(/\tSN:([^\t]+)/)[1],
     Number(line.match(/\tLN:(\d+)/)[1]),
   ]))
-  return { id, path, name: file.name, isCram: format === 'cram', contigs }
+  return { id, file, path, name: file.name, isCram: format === 'cram', contigs }
 }
 
 export const isAlignment = file => /\.(bam|cram)$/i.test(file.name)

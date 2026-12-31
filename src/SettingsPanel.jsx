@@ -1,42 +1,6 @@
-import { useRef, useState } from 'react'
-import { SETTING_GROUPS } from './settings.js'
-
-const TYPING_PAUSE = 700
-
-function TypedField({ setting, value, disabled, onChange }) {
-  const [draft, setDraft] = useState(null)
-  const timer = useRef()
-
-  function commit(typed) {
-    clearTimeout(timer.current)
-    setDraft(null)
-    if (typed === null) return
-    if (setting.type !== 'number') return onChange(typed.trim())
-    if (typed === '') return setting.value === '' ? onChange('') : undefined
-    onChange(Math.max(setting.min ?? -Infinity, Number(typed)))
-  }
-
-  function type(typed) {
-    setDraft(typed)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => commit(typed), TYPING_PAUSE)
-  }
-
-  return (
-    <input
-      id={setting.key}
-      type={setting.type}
-      min={setting.min}
-      step="any"
-      placeholder={setting.placeholder}
-      value={draft ?? value}
-      disabled={disabled}
-      onChange={event => type(event.target.value)}
-      onBlur={() => commit(draft)}
-      onKeyDown={event => event.key === 'Enter' && commit(draft)}
-    />
-  )
-}
+import { useState } from 'react'
+import TypedField from './TypedField.jsx'
+import { LEVELS, SETTING_GROUPS } from './settings.js'
 
 function Setting({ setting, value, missing, canReset, onChange, onReset }) {
   const { key, label, type, choices } = setting
@@ -68,7 +32,67 @@ function Setting({ setting, value, missing, canReset, onChange, onReset }) {
 
 const missingFor = ({ needs = [] }, settings, isSinglePosition) => [needs].flat().find(({ test }) => !test(settings, isSinglePosition))?.reason
 
-export default function SettingsPanel({ settings, isSinglePosition, scope, canReset, isChanged, disabled, onScopeChange, onChange, onResetSetting, onReset }) {
+function Group({ group, settings, isSinglePosition, isChanged, onChange, onResetSetting }) {
+  const groupMissing = missingFor(group, settings)
+  return (
+    <fieldset className="setting-group" disabled={Boolean(groupMissing)}>
+      {groupMissing && <p className="hint">{groupMissing} to use these.</p>}
+      {group.settings.filter(({ visible }) => !visible || visible(settings)).map(setting => (
+        <Setting
+          key={setting.key}
+          setting={setting}
+          value={settings[setting.key]}
+          missing={groupMissing ? undefined : missingFor(setting, settings, isSinglePosition)}
+          canReset={setting.resettable && isChanged(setting.key)}
+          onChange={value => onChange(setting.key, value)}
+          onReset={() => onResetSetting(setting.key)}
+        />
+      ))}
+    </fieldset>
+  )
+}
+
+function Section({ title, groups, isOpen, isChanged, onToggle, children }) {
+  const hasChanges = groups.some(group => group.settings.some(({ key }) => isChanged(key)))
+  const toggle = event => {
+    event.preventDefault()
+    onToggle()
+  }
+  return (
+    <details open={isOpen}>
+      <summary onClick={toggle}>{title}{hasChanges && <i>changed</i>}</summary>
+      {children}
+    </details>
+  )
+}
+
+function Level({ title, groups, isChanged, renderGroup }) {
+  const [openTabs, setOpenTabs] = useState([])
+  const tabs = [...new Set(groups.map(({ tab }) => tab))]
+  const isExpanded = tabs.every(tab => openTabs.includes(tab))
+  const action = isExpanded ? 'Collapse all' : 'Expand all'
+  const toggleTab = tab => setOpenTabs(openTabs.includes(tab) ? openTabs.filter(open => open !== tab) : [...openTabs, tab])
+
+  return (
+    <section className="level">
+      <header>
+        <h3>{title}</h3>
+        <button className="link" aria-label={`${action} ${title.toLowerCase()}`} onClick={() => setOpenTabs(isExpanded ? [] : tabs)}>{action}</button>
+      </header>
+      {tabs.map(tab => {
+        const inTab = groups.filter(group => group.tab === tab)
+        return (
+          <Section key={tab} title={tab} groups={inTab} isOpen={openTabs.includes(tab)} isChanged={isChanged} onToggle={() => toggleTab(tab)}>
+            {inTab.map(renderGroup)}
+          </Section>
+        )
+      })}
+    </section>
+  )
+}
+
+export default function SettingsPanel({ settings, trackTypes, isSinglePosition, scope, canReset, isChanged, disabled, onScopeChange, onChange, onResetSetting, onReset }) {
+  const groups = SETTING_GROUPS.filter(group => !group.trackTypes || group.trackTypes.some(type => trackTypes.includes(type)))
   return (
     <section className="settings">
       <div className="scope">
@@ -85,28 +109,25 @@ export default function SettingsPanel({ settings, isSinglePosition, scope, canRe
         </button>
       </div>
       <fieldset className="setting-groups" disabled={disabled}>
-        {SETTING_GROUPS.map(group => {
-          const groupMissing = missingFor(group, settings)
-          return (
-            <details key={group.title} open={group.open}>
-              <summary>{group.title}</summary>
-              {groupMissing && <p className="hint">{groupMissing} to use these.</p>}
-              <fieldset className="setting-group" disabled={Boolean(groupMissing)}>
-                {group.settings.filter(({ visible }) => !visible || visible(settings)).map(setting => (
-                  <Setting
-                    key={setting.key}
-                    setting={setting}
-                    value={settings[setting.key]}
-                    missing={groupMissing ? undefined : missingFor(setting, settings, isSinglePosition)}
-                    canReset={setting.resettable && isChanged(setting.key)}
-                    onChange={value => onChange(setting.key, value)}
-                    onReset={() => onResetSetting(setting.key)}
-                  />
-                ))}
-              </fieldset>
-            </details>
-          )
-        })}
+        {LEVELS.map(({ level, title }) => (
+          <Level
+            key={level}
+            title={title}
+            groups={groups.filter(group => group.level === level)}
+            isChanged={isChanged}
+            renderGroup={(group, i) => (
+              <Group
+                key={group.trackTypes?.[0] ?? i}
+                group={group}
+                settings={settings}
+                isSinglePosition={isSinglePosition}
+                isChanged={isChanged}
+                onChange={onChange}
+                onResetSetting={onResetSetting}
+              />
+            )}
+          />
+        ))}
       </fieldset>
     </section>
   )
