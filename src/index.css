@@ -340,8 +340,28 @@ li .failed {
   border-width: 1px 0 0;
 }
 
-.check {
+.setting-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.setting-group:disabled,
+.unused {
+  color: var(--gray-400);
+}
+
+.unused small {
   display: block;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.check {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
   margin: 6px 0;
   font-size: 13px;
 }
@@ -443,9 +463,50 @@ main header {
   min-width: 0;
 }
 
-.navigation input[type="text"] {
+.search {
+  position: relative;
   flex: 0 1 300px;
   min-width: 0;
+}
+
+.suggestions {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px 0;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font: 13px var(--font-mono);
+  list-style: none;
+}
+
+.suggestions li {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.suggestions li:hover,
+.suggestions [aria-selected="true"] {
+  background: var(--gray-100);
+}
+
+.suggestions span {
+  color: var(--text-secondary);
+}
+
+.navigation input[type="text"] {
+  width: 100%;
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--border-default);
@@ -564,6 +625,7 @@ main header {
 }
 
 .view {
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   padding: 8px 14px 0;
@@ -612,7 +674,8 @@ main header {
 
 @media (pointer: coarse) {
   .navigation button,
-  .popup-menu button {
+  .popup-menu button,
+  .suggestions li {
     min-height: 36px;
   }
 

@@ -1,4 +1,5 @@
 const TABLES = ['ncbiRefSeqSelect', 'ncbiRefSeqCurated']
+const MAX_SUGGESTIONS = 10
 const downloads = {}
 const tables = {}
 
@@ -37,10 +38,26 @@ function parse(text) {
 
 export const downloadGenes = async table => new File([await download(table)], `${table}.txt`)
 
+async function loadTable(table) {
+  tables[table] ??= parse(await download(table))
+  return tables[table]
+}
+
 export async function findGene(name) {
   for (const table of TABLES) {
-    tables[table] ??= parse(await download(table))
-    const gene = tables[table].get(name.toUpperCase())
+    const gene = (await loadTable(table)).get(name.toUpperCase())
     if (gene) return gene
   }
+}
+
+export async function suggestGenes(typed) {
+  const start = typed.toUpperCase()
+  const found = new Map()
+  for (const table of TABLES) {
+    const names = [...(await loadTable(table)).entries()].filter(([name]) => name.startsWith(start) && !found.has(name))
+    names.sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
+    names.slice(0, MAX_SUGGESTIONS - found.size).forEach(([name, gene]) => found.set(name, gene))
+    if (found.size === MAX_SUGGESTIONS) break
+  }
+  return [...found.values()]
 }

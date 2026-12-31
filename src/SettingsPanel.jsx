@@ -3,7 +3,7 @@ import { SETTING_GROUPS } from './settings.js'
 
 const TYPING_PAUSE = 700
 
-function TypedField({ setting, value, onChange }) {
+function TypedField({ setting, value, disabled, onChange }) {
   const [draft, setDraft] = useState(null)
   const timer = useRef()
 
@@ -13,7 +13,7 @@ function TypedField({ setting, value, onChange }) {
     if (typed === null) return
     if (setting.type !== 'number') return onChange(typed.trim())
     if (typed === '') return setting.value === '' ? onChange('') : undefined
-    onChange(Math.max(setting.min, Number(typed)))
+    onChange(Math.max(setting.min ?? -Infinity, Number(typed)))
   }
 
   function type(typed) {
@@ -30,6 +30,7 @@ function TypedField({ setting, value, onChange }) {
       step="any"
       placeholder={setting.placeholder}
       value={draft ?? value}
+      disabled={disabled}
       onChange={event => type(event.target.value)}
       onBlur={() => commit(draft)}
       onKeyDown={event => event.key === 'Enter' && commit(draft)}
@@ -37,34 +38,37 @@ function TypedField({ setting, value, onChange }) {
   )
 }
 
-function Setting({ setting, value, canReset, onChange, onReset }) {
+function Setting({ setting, value, missing, canReset, onChange, onReset }) {
   const { key, label, type, choices } = setting
   if (type === 'checkbox') {
     return (
-      <label className="check">
-        <input id={key} type="checkbox" checked={value} onChange={event => onChange(event.target.checked)} />
-        {label}
+      <label className={missing ? 'check unused' : 'check'} title={missing}>
+        <input id={key} type="checkbox" checked={value} disabled={Boolean(missing)} onChange={event => onChange(event.target.checked)} />
+        <span>{label}{missing && <small>{missing}</small>}</span>
       </label>
     )
   }
   return (
-    <div className="row">
+    <div className={missing ? 'row unused' : 'row'} title={missing}>
       <span>
         <label htmlFor={key}>{label}</label>
+        {(missing ?? setting.note) && <small>{missing ?? setting.note}</small>}
         {canReset && <button className="link" aria-label={`Reset ${label}`} onClick={onReset}>reset</button>}
       </span>
       {type === 'select' ? (
-        <select id={key} value={value} onChange={event => onChange(event.target.value)}>
+        <select id={key} value={value} disabled={Boolean(missing)} onChange={event => onChange(event.target.value)}>
           {Object.entries(choices).map(([choice, name]) => <option key={choice} value={choice}>{name}</option>)}
         </select>
       ) : (
-        <TypedField setting={setting} value={value} onChange={onChange} />
+        <TypedField setting={setting} value={value} disabled={Boolean(missing)} onChange={onChange} />
       )}
     </div>
   )
 }
 
-export default function SettingsPanel({ settings, scope, canReset, isChanged, disabled, onScopeChange, onChange, onResetSetting, onReset }) {
+const missingFor = ({ needs = [] }, settings, isSinglePosition) => [needs].flat().find(({ test }) => !test(settings, isSinglePosition))?.reason
+
+export default function SettingsPanel({ settings, isSinglePosition, scope, canReset, isChanged, disabled, onScopeChange, onChange, onResetSetting, onReset }) {
   return (
     <section className="settings">
       <div className="scope">
@@ -81,21 +85,28 @@ export default function SettingsPanel({ settings, scope, canReset, isChanged, di
         </button>
       </div>
       <fieldset className="setting-groups" disabled={disabled}>
-        {SETTING_GROUPS.map(group => (
-          <details key={group.title} open={group.open}>
-            <summary>{group.title}</summary>
-            {group.settings.filter(({ visible }) => !visible || visible(settings)).map(setting => (
-              <Setting
-                key={setting.key}
-                setting={setting}
-                value={settings[setting.key]}
-                canReset={setting.resettable && isChanged(setting.key)}
-                onChange={value => onChange(setting.key, value)}
-                onReset={() => onResetSetting(setting.key)}
-              />
-            ))}
-          </details>
-        ))}
+        {SETTING_GROUPS.map(group => {
+          const groupMissing = missingFor(group, settings)
+          return (
+            <details key={group.title} open={group.open}>
+              <summary>{group.title}</summary>
+              {groupMissing && <p className="hint">{groupMissing} to use these.</p>}
+              <fieldset className="setting-group" disabled={Boolean(groupMissing)}>
+                {group.settings.filter(({ visible }) => !visible || visible(settings)).map(setting => (
+                  <Setting
+                    key={setting.key}
+                    setting={setting}
+                    value={settings[setting.key]}
+                    missing={groupMissing ? undefined : missingFor(setting, settings, isSinglePosition)}
+                    canReset={setting.resettable && isChanged(setting.key)}
+                    onChange={value => onChange(setting.key, value)}
+                    onReset={() => onResetSetting(setting.key)}
+                  />
+                ))}
+              </fieldset>
+            </details>
+          )
+        })}
       </fieldset>
     </section>
   )

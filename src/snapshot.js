@@ -1,8 +1,8 @@
 import { downloadGenes } from './genes.js'
 import { atLeastMinWidth } from './locus.js'
-import { choicesOf, samtoolsFilters, withoutGeneSettings } from './settings.js'
+import { choicesOf, onlyReadSettings, samtoolsFilters } from './settings.js'
 import { contigName, countReads, cutReads } from './samtools.js'
-import { MAX_VISIBLE_WINDOW, addGenes, draw, exportPng, exportSvg, growTracks, needsGenes, placeTracks, showLocus, styleGenes } from './viewer.js'
+import { MAX_VISIBLE_WINDOW, addGenes, draw, exportPng, exportSvg, growTracks, needsGenes, placeTracks, showLocus, styleExtraTracks, styleGenes } from './viewer.js'
 
 let queue = Promise.resolve()
 let latest = 0
@@ -44,12 +44,13 @@ async function render(request) {
   const { bams, reference, settings, view } = request
   const position = { ...withEnd(request.position, bams), sortPos: request.sortPos ?? request.position.sortPos }
   const locus = currentLocus(request, position)
-  const key = JSON.stringify([bams.map(bam => bam.id), reference.id, position, withoutGeneSettings(settings), request.extras.map(({ id }) => id)])
+  const key = JSON.stringify([bams.map(bam => bam.id), reference.id, position, onlyReadSettings(settings), request.extras.map(({ id }) => id)])
   const tooWide = isTooWide(locus)
   if (shown?.key === key && (tooWide || covers(shown.cut, locus))) {
     if (shown.moved !== view && locus) await showLocus(locus)
     shown.moved = view
     placeTracks(request)
+    await styleExtraTracks(settings, position)
     styleGenes(request)
     return shown
   }

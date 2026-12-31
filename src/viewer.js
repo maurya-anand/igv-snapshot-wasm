@@ -1,7 +1,8 @@
 import igv from 'igv'
-import { choicesOf, trackSettings } from './settings.js'
+import { changedTrackOptions, choicesOf, trackSettings } from './settings.js'
 
-const BROWSER_SETTINGS = ['showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram', 'showCenterGuide']
+const NO_RULER = { track: { height: 0 }, setTrackHeight() {} }
+const BROWSER_SETTINGS = ['showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram', 'showCytobandNames', 'showCenterGuide']
 export const MAX_VISIBLE_WINDOW = 100000
 const TOUCH_MARGIN = 14
 const SEQUENCE = 'sequence'
@@ -24,6 +25,8 @@ let drawing = false
 let touched = false
 let pressed = false
 let onMove = () => {}
+let hasCursorLine = false
+let popupObserver
 let genes
 let ranks = new Map()
 let onArrange = () => {}
@@ -119,7 +122,7 @@ function reportMove() {
 }
 
 function keepPopupsOnScreen(container) {
-  new MutationObserver(changes => {
+  popupObserver = new MutationObserver(changes => {
     for (const popup of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
       if (!popup.classList?.contains('igv-ui-popover')) continue
       const area = container.getBoundingClientRect()
@@ -130,21 +133,46 @@ function keepPopupsOnScreen(container) {
       const limit = Math.min(area.bottom, window.innerHeight) - 8
       if (bottom > limit) popup.style.top = `${parseFloat(popup.style.top) - (bottom - limit)}px`
     }
-  }).observe(container.shadowRoot, { childList: true, subtree: true })
+  })
+  popupObserver.observe(container.shadowRoot, { childList: true, subtree: true })
+}
+
+function showCursorLine(isShown) {
+  if (!browser) return
+  const { horizontalGuide, verticalGuide } = browser.cursorGuide
+  browser.doShowCursorGuide = isShown
+  browser.setCursorGuideVisibility(isShown)
+  horizontalGuide.style.display = 'none'
+  verticalGuide.style.borderLeft = '1px solid #000'
+}
+
+function followMouse(event) {
+  if (!browser || event.pointerType !== 'mouse' || event.composedPath()[0].tagName !== 'CANVAS') return
+  const { left } = browser.columnContainer.getBoundingClientRect()
+  browser.cursorGuide.verticalGuide.style.left = `${event.clientX - left}px`
+  showCursorLine(hasCursorLine)
 }
 
 window.addEventListener('pointerup', () => { pressed = false })
 
+function closeBrowser() {
+  igv.removeBrowser(browser)
+  document.removeEventListener('keyup', browser.keyUpHandler)
+  popupObserver.disconnect()
+}
+
 async function openBrowser(container, reference, settings) {
   const key = JSON.stringify([reference.id, ...BROWSER_SETTINGS.map(name => settings[name])])
   if (key === browserKey) return
-  if (browser) igv.removeBrowser(browser)
+  if (browser) closeBrowser()
   browser = browserKey = undefined
   tracks = []
   genes = undefined
   extraTracks.clear()
   container.replaceChildren()
   container.onpointerdown = () => { touched = pressed = true }
+  container.onpointermove = followMouse
+  container.onpointerleave = () => showCursorLine(false)
   const showIdeogram = settings.showIdeogram && reference === HG38
   browser = await igv.createBrowser(container, {
     ...Object.fromEntries(BROWSER_SETTINGS.map(name => [name, settings[name]])),
@@ -155,6 +183,7 @@ async function openBrowser(container, reference, settings) {
     showGearColumn: false,
     reference: { ...reference, cytobandURL: showIdeogram ? HG38_CYTOBANDS : undefined },
   })
+  Object.defineProperty(browser, 'rulerTrackView', { get: () => browser?.getRulerTrackView() ?? NO_RULER })
   keepPopupsOnScreen(container)
   browserKey = key
   browser.on('locuschange', () => {
@@ -176,6 +205,17 @@ function sortReads(track, settings, position) {
     direction: settings.reverseSort ? 'DESC' : 'ASC',
     sortAsPairs: settings.viewAsPairs,
   })
+}
+
+function keepSorted(track) {
+  const reads = track.alignmentTrack
+  const repack = reads.repackAlignments
+  reads.repackAlignments = () => {
+    repack.call(reads)
+    if (!track.sortObject) return
+    reads.getCachedAlignmentContainers().forEach(container => container.sortRows(track.sortObject))
+    track.trackView.repaintViews()
+  }
 }
 
 function fitRows(track, height) {
@@ -252,14 +292,75 @@ async function loadExtraTrack({ id, file, index }) {
       track.visibilityWindow = MAX_VISIBLE_WINDOW
       await track.trackView.updateViews()
     }
-    return { track }
+    if (track.type === 'interact') prepareInteractions(track)
+    if (track.type === 'annotation') prepareFeatures(track)
+    return { track, original: {}, styled: '{}' }
   } catch (reason) {
     const [message] = reason.message.split('\n')
     return { problem: message.includes('Unrecognized track') ? `igv.js does not know the file type of ${file.name}.` : message }
   }
 }
 
-async function showExtraTracks(wanted) {
+function prepareInteractions(track) {
+  Object.assign(track, { hasValue: true, valueColumn: track.valueColumn ?? 'score' })
+  Object.defineProperty(track, 'useScore', {
+    get: () => track.config.useScore,
+    set: value => { track.config.useScore = value },
+  })
+}
+
+function prepareFeatures(track) {
+  const colorOf = track.getColorForFeature
+  track.getColorForFeature = feature => {
+    delete (feature._f ?? feature).alpha
+    return colorOf.call(track, feature)
+  }
+}
+
+async function sortSamples(track, settings, { chr, start, end, wholeGenome }) {
+  if (track.type !== 'variant' || !track.sampleKeys) return
+  track.sampleKeys = [...track.header.sampleNameMap.keys()]
+  if (settings.variantSort && !wholeGenome) await track.sortSamplesByGenotype({ chr, start: start - 1, end, direction: 1 })
+  track.trackView.repaintViews()
+}
+
+function setScale(track, { max, min, sameScale }) {
+  track.autoscaleGroup = sameScale ? track.type : undefined
+  if (max === undefined) return
+  track.autoscale = false
+  track.dataRange = { min: Number(min ?? 0), max }
+}
+
+export async function styleExtraTracks(settings, position) {
+  const changed = [...extraTracks.values()].filter(extra => {
+    const { track, styled } = extra
+    if (!track) return false
+    const options = changedTrackOptions(track.type, settings)
+    extra.styled = JSON.stringify(options)
+    if (extra.styled === styled) return false
+    Object.assign(track, extra.original)
+    const { height, max, min, sameScale, sortSamples: _, ...direct } = options
+    const names = ['height', 'autoscale', 'dataRange', 'color', 'altColor', ...Object.keys(direct), 'colorBy']
+    extra.original = { ...Object.fromEntries(names.map(name => [name, track[name]])), ...extra.original }
+    Object.assign(track, direct)
+    if (track.type === 'annotation' && direct.colorBy) Object.assign(track, { color: undefined, altColor: undefined })
+    if (track.painter) track.painter.flipAxis = track.arcOrientation === 'DOWN'
+    setScale(track, { max, min, sameScale })
+    track.trackView.setTrackHeight(height ?? extra.original.height, true)
+    track.trackView.clearCachedFeatures()
+    return true
+  })
+  if (changed.length) await browser.updateViews()
+  changed.forEach(({ track }) => {
+    track.trackView.checkContentHeight()
+    track.trackView.repaintViews()
+  })
+  for (const { track } of extraTracks.values()) {
+    if (track) await sortSamples(track, settings, position)
+  }
+}
+
+async function showExtraTracks(wanted, settings, position) {
   for (const [extra, { track }] of extraTracks) {
     if (wanted.includes(extra)) continue
     if (track) browser.removeTrack(track)
@@ -268,6 +369,7 @@ async function showExtraTracks(wanted) {
   for (const extra of wanted) {
     if (!extraTracks.has(extra)) extraTracks.set(extra, await loadExtraTrack(extra))
   }
+  await styleExtraTracks(settings, position)
   return [...extraTracks.values()].map(({ problem }) => problem).filter(Boolean)
 }
 
@@ -341,10 +443,13 @@ export async function draw({ container, reference, settings, position, locus, sa
       })
       tracks.push(track)
       if (!position.wholeGenome) sortReads(track, settings, position)
+      keepSorted(track)
       if (settings.displayMode === 'FIT') fitRows(track, height)
     }
-    const trackProblems = await showExtraTracks(extras)
-    browser.setCenterLineVisibility(settings.showCenterGuide)
+    const trackProblems = await showExtraTracks(extras, settings, position)
+    browser.doShowCenterLine = settings.showCenterGuide && !position.wholeGenome
+    browser.setCenterLineVisibility(browser.doShowCenterLine)
+    hasCursorLine = settings.showCursorLine && !position.wholeGenome
     onMove = handleMove
     announceLocus()
     return {

@@ -11,7 +11,7 @@ import { listenToGestures } from './gestures.js'
 import { centerLocus, formatLocus, isWholeGenome, locusWidth, shiftLocus, zoomLocus, zoomToLevel, zoomedPoint } from './locus.js'
 import { WHOLE_GENOME, findPlace, parseIntervals, wholeChromosome } from './positions.js'
 import { findIndex, isAlignment, isIndex, openAlignment, openFasta } from './samtools.js'
-import { DEFAULTS } from './settings.js'
+import { DEFAULTS, settingChange } from './settings.js'
 import { positionProblem, requestedLocus, saveSnapshot, showSnapshot } from './snapshot.js'
 import { HG38, chromosomeAt, chromosomeLength, isReady, visibleLocus } from './viewer.js'
 
@@ -25,6 +25,9 @@ const isTrackIndex = file => /\.(tbi|csi|idx)$/i.test(file.name)
 const TYPING = 'input:not([type=checkbox]), select, textarea'
 
 const without = (items, i) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== String(i)))
+const editSettings = (changes, edit) => Object.fromEntries(
+  Object.entries(changes).map(([i, change]) => [i, { ...change, settings: edit(change.settings ?? {}) }]),
+)
 const isCustomized = change => Boolean(change?.view || change?.sortPos || Object.keys(change?.settings ?? {}).length)
 
 export default function App() {
@@ -370,14 +373,16 @@ export default function App() {
   }
 
   function changeSetting(key, value) {
+    const changed = settingChange(key, value, settings)
     if (scope === 'all') {
-      setDefaults(all => ({ ...all, [key]: value }))
+      setDefaults(all => ({ ...all, ...changed }))
+      setChanges(all => editSettings(all, own => Object.keys(changed).reduce(without, own)))
       if (key === 'window') setChanges(all => ({ ...all, [TYPED]: { ...all[TYPED], view: undefined } }))
       return
     }
     setChanges(all => {
       const before = all[current]
-      return { ...all, [current]: { ...before, settings: { ...before?.settings, [key]: value }, view: key === 'window' ? undefined : before?.view } }
+      return { ...all, [current]: { ...before, settings: { ...before?.settings, ...changed }, view: key === 'window' ? undefined : before?.view } }
     })
   }
 
@@ -398,8 +403,9 @@ export default function App() {
   }
 
   function reset() {
-    if (scope === 'all') setDefaults(DEFAULTS)
-    else setChanges(all => without(all, current))
+    if (scope === 'one') return setChanges(all => without(all, current))
+    setDefaults(DEFAULTS)
+    setChanges(all => editSettings(all, () => ({})))
   }
 
   async function saveOne() {
@@ -436,7 +442,9 @@ export default function App() {
     setSaving(false)
   }
 
-  const canReset = scope === 'all' ? Object.keys(DEFAULTS).some(key => defaults[key] !== DEFAULTS[key]) : isCustomized(change)
+  const changesForAll = Object.keys(DEFAULTS).some(key => defaults[key] !== DEFAULTS[key])
+    || Object.values(changes).some(({ settings: own }) => Object.keys(own ?? {}).length)
+  const canReset = scope === 'all' ? changesForAll : isCustomized(change)
   const isChanged = key => (scope === 'all' ? defaults[key] !== DEFAULTS[key] : key in (change?.settings ?? {}))
   const messages = [error, currentProblem, ...(currentProblem ? [] : warnings)].filter(Boolean)
 
@@ -473,6 +481,7 @@ export default function App() {
         />
         <SettingsPanel
           settings={settings}
+          isSinglePosition={position.start === position.end && !position.exact && !position.wholeGenome && !position.wholeChromosome}
           scope={scope}
           canReset={canReset}
           isChanged={isChanged}
@@ -487,7 +496,7 @@ export default function App() {
         <header>
           <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
           <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
-          <NavigationBar disabled={saving} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
+          <NavigationBar disabled={saving} usesHg38={reference === HG38} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
           <button disabled={!bams.length || saving || position.wholeGenome || Boolean(currentProblem)} onClick={saveOne}>Save this image</button>
           <button className="main" disabled={!bams.length || !positions.length || saving} onClick={saveAll}>
             {positions.length > 1 ? `Save all ${positions.length} as ZIP` : 'Save all as ZIP'}
