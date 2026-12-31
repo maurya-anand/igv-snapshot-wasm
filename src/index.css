@@ -53,6 +53,39 @@ aside section,
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.brand {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: auto 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.brand img {
+  display: block;
+}
+
+.brand h1 {
+  margin: 0;
+  color: var(--gray-900);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.brand a {
+  color: var(--accent-hover);
+  font-size: 13px;
+}
+
+.brand p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 aside h2 {
   margin: 0 0 4px;
   color: var(--gray-900);

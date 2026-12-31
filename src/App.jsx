@@ -474,6 +474,12 @@ export default function App() {
   return (
     <>
       <aside>
+        <header className="brand">
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width="32" height="32" />
+          <h1>IGV snapshots</h1>
+          <a href="https://github.com/maurya-anand/igv-snapshot-wasm" target="_blank" rel="noreferrer">GitHub</a>
+          <p>Batch IGV snapshots from a BED file. Your files stay in the browser.</p>
+        </header>
         <FilesPanel
           example={example && (alignments.length > 0 || extras.length > 0 || positions.length > 0)}
           reference={reference}
