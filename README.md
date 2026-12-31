@@ -19,7 +19,7 @@ You don't have to go to each region and take a screenshot yourself. Give the app
    ```
 
 3. Click a region to see it and change the settings if needed.
-4. Click "Save all as ZIP" to download all the images. They are PNG by default, and SVG can be chosen under "View".
+4. Click "Save all as ZIP" to download all the images. They are PNG by default, and SVG can be chosen under "Image".
 
 The app reads the first 200 rows of the BED file.
 

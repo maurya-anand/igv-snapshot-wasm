@@ -6,13 +6,14 @@ import GeneMenu from './GeneMenu.jsx'
 import ReadMenu from './ReadMenu.jsx'
 import SettingsPanel from './SettingsPanel.jsx'
 import { download, imageName, zipImages } from './download.js'
-import { EXAMPLE_HEIGHT, exampleSettings, fetchExample } from './example.js'
+import { exampleSettings, fetchExample } from './example.js'
 import { listenToGestures } from './gestures.js'
 import { centerLocus, formatLocus, isWholeGenome, locusWidth, shiftLocus, zoomLocus, zoomToLevel, zoomedPoint } from './locus.js'
 import { WHOLE_GENOME, findPlace, parseIntervals, wholeChromosome } from './positions.js'
 import { findIndex, isAlignment, isIndex, openAlignment, openFasta } from './samtools.js'
 import { DEFAULTS, settingChange } from './settings.js'
 import { positionProblem, requestedLocus, saveSnapshot, showSnapshot } from './snapshot.js'
+import { buildTrackIndex, needsTrackIndex } from './trackIndex.js'
 import { HG38, chromosomeAt, chromosomeLength, isReady, visibleLocus } from './viewer.js'
 
 const TYPED = 'typed'
@@ -41,6 +42,9 @@ export default function App() {
   const [alignments, setAlignments] = useState([])
   const [indexing, setIndexing] = useState([])
   const [extras, setExtras] = useState([])
+  const [preparing, setPreparing] = useState([])
+  const [trackTypes, setTrackTypes] = useState([])
+  const [heights, setHeights] = useState(new Map())
   const [order, setOrder] = useState([])
   const [reference, setReference] = useState(HG38)
   const [{ source, note, positions }, setPositionList] = useState(NO_POSITIONS)
@@ -77,6 +81,7 @@ export default function App() {
       view: changes[i]?.view,
       sortPos: changes[i]?.sortPos,
       extras,
+      heights,
       order,
       handleOrder: setOrder,
       handleMove: moved => showAt(i, item, moved),
@@ -102,12 +107,14 @@ export default function App() {
       view: change?.view,
       sortPos: change?.sortPos,
       extras,
+      heights,
       order,
       handleOrder: setOrder,
       handleMove: moved => handleMove(moved),
     }).then(result => {
       if (superseded || !result) return
       setWarnings(result.warnings)
+      setTrackTypes(result.trackTypes)
       setTooWide(result.tooWide)
       setFailures(all => without(all, current))
     }, reason => {
@@ -120,7 +127,7 @@ export default function App() {
       superseded = true
       clearTimeout(showing)
     }
-  }, [bams, reference, position, current, settings, change?.view, change?.sortPos, extras, order, problem, saving])
+  }, [bams, reference, position, current, settings, change?.view, change?.sortPos, extras, heights, order, problem, saving])
 
   function showAt(i, item, locus) {
     if (isWholeGenome(locus)) return
@@ -214,11 +221,11 @@ export default function App() {
     setBams([])
     setAlignments([])
     setExtras([])
-    setDefaults(all => (all.height === EXAMPLE_HEIGHT ? { ...all, height: DEFAULTS.height } : all))
     listPositions(NO_POSITIONS)
   }
 
   function loadExample() {
+    for (const { build } of preparing) build.abort()
     const id = ++exampleRequest.current
     return load('Loading the example…', async () => {
       const { alignments: entries, positions: file, tracks } = await fetchExample()
@@ -235,7 +242,6 @@ export default function App() {
       const list = parseIntervals(text, file.name)
       listPositions(list)
       setChanges(exampleSettings(list.positions))
-      setDefaults(all => (all.height === DEFAULTS.height ? { ...all, height: EXAMPLE_HEIGHT } : all))
     })
   }
 
@@ -278,11 +284,28 @@ export default function App() {
     }
     if (added.length || tracks.length) leaveExample()
     setError('')
-    if (tracks.length) setExtras(all => [...all, ...tracks])
+    const ready = tracks.filter(track => !needsTrackIndex(track))
+    if (ready.length) setExtras(all => [...all, ...ready])
+    tracks.filter(needsTrackIndex).forEach(prepareTrack)
     if (added.length || indexed) openAlignments([...updated, ...added])
     if (unmatched.length) {
       setError(`${unmatched[0].name} has no matching file. Add the index together with its file, with matching names such as sample.bam and sample.bam.bai.`)
     }
+  }
+
+  async function prepareTrack({ id, file }) {
+    const build = new AbortController()
+    setPreparing(all => [...all, { id, file, build, step: '' }])
+    try {
+      const built = await buildTrackIndex(file, {
+        signal: build.signal,
+        onStep: step => setPreparing(all => all.map(track => (track.id === id ? { ...track, step } : track))),
+      })
+      setExtras(all => [...all, { id, name: file.name, ...built }])
+    } catch (reason) {
+      if (!build.signal.aborted) setError(reason.message)
+    }
+    setPreparing(all => all.filter(track => track.id !== id))
   }
 
   function chooseIndex(chosen, index) {
@@ -457,10 +480,13 @@ export default function App() {
           alignments={alignments}
           indexing={indexing}
           extras={extras}
+          preparing={preparing}
+          heights={heights}
           disabled={saving}
           onExample={loadExample}
           onReference={chooseReference}
           onAdd={addFiles}
+          onHeight={(file, height) => setHeights(all => new Map([...all, [file, height]]))}
           onChooseIndex={chooseIndex}
           onRemoveAlignment={removeAlignment}
           onRemoveIndex={removeIndex}
@@ -481,6 +507,7 @@ export default function App() {
         />
         <SettingsPanel
           settings={settings}
+          trackTypes={reference === HG38 ? ['genes', ...trackTypes] : trackTypes}
           isSinglePosition={position.start === position.end && !position.exact && !position.wholeGenome && !position.wholeChromosome}
           scope={scope}
           canReset={canReset}
@@ -497,8 +524,8 @@ export default function App() {
           <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
           <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
           <NavigationBar disabled={saving} usesHg38={reference === HG38} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
-          <button disabled={!bams.length || saving || position.wholeGenome || Boolean(currentProblem)} onClick={saveOne}>Save this image</button>
-          <button className="main" disabled={!bams.length || !positions.length || saving} onClick={saveAll}>
+          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} onClick={saveOne}>Save this image</button>
+          <button className="main" disabled={!bams.length || !positions.length || saving || preparing.length > 0} onClick={saveAll}>
             {positions.length > 1 ? `Save all ${positions.length} as ZIP` : 'Save all as ZIP'}
           </button>
           <span className="status" role="status">{status}</span>
