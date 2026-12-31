@@ -1,5 +1,9 @@
 # igv-snapshot-wasm
 
+[![Build](https://github.com/maurya-anand/igv-snapshot-wasm/actions/workflows/deploy.yml/badge.svg)](https://github.com/maurya-anand/igv-snapshot-wasm/actions/workflows/deploy.yml)
+
+Open the app: <https://anandmaurya.com/igv-snapshot-wasm/>
+
 A web app to generate IGV screenshots in batch. It is powered by WebAssembly, so you can use IGV and samtools without installing anything. The WebAssembly tools come from [biowasm](https://biowasm.com).
 
 You can load your own reference genome and tracks: BAM, CRAM, VCF, BED, GFF, GTF, bigWig and the other formats supported by igv.js. By default, the app uses hg38 as the reference and RefSeq as the annotation, both loaded from UCSC.

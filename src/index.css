@@ -749,6 +749,24 @@ main header {
   }
 }
 
+@media (max-width: 600px) {
+  #root {
+    grid-template-rows: 40dvh 60dvh;
+    grid-template-columns: 100%;
+  }
+
+  aside,
+  main {
+    height: auto;
+    min-height: 0;
+  }
+
+  aside {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-default);
+  }
+}
+
 @media (pointer: coarse) {
   .navigation button,
   .popup-menu button,
