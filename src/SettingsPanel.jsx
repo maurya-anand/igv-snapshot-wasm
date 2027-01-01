@@ -95,10 +95,8 @@ export default function SettingsPanel({ settings, trackTypes, isSinglePosition, 
   const groups = SETTING_GROUPS.filter(group => !group.trackTypes || group.trackTypes.some(type => trackTypes.includes(type)))
   return (
     <section className="settings">
-      <div className="scope">
+      <header>
         <h2>Settings</h2>
-        <label><input type="radio" checked={scope === 'all'} onChange={() => onScopeChange('all')} />All images</label>
-        <label><input type="radio" checked={scope === 'one'} onChange={() => onScopeChange('one')} />This image</label>
         <button
           className="link"
           aria-label={scope === 'all' ? 'Reset all images to defaults' : 'Reset this image'}
@@ -107,6 +105,11 @@ export default function SettingsPanel({ settings, trackTypes, isSinglePosition, 
         >
           Reset
         </button>
+      </header>
+      <div className="scope">
+        <span>Apply to</span>
+        <label><input type="radio" checked={scope === 'all'} onChange={() => onScopeChange('all')} />All images</label>
+        <label><input type="radio" checked={scope === 'one'} onChange={() => onScopeChange('one')} />This image</label>
       </div>
       <fieldset className="setting-groups" disabled={disabled}>
         {LEVELS.map(({ level, title }) => (

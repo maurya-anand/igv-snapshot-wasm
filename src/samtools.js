@@ -1,4 +1,5 @@
 import Aioli from '@biowasm/aioli'
+import { isGrch38 } from './grch38.js'
 
 const urlCDN = new URL(`${import.meta.env.BASE_URL}biowasm`, window.location.origin).href
 
@@ -98,7 +99,7 @@ export function contigName(bam, chr) {
 
 function referenceOption(bam, reference) {
   if (!bam.isCram) return []
-  if (!reference.path) throw new Error(`${bam.name} is a CRAM file, which can only be read with the FASTA file it was made with. Choose that file as the reference.`)
+  if (!reference.path) throw new Error(`${bam.name} is a CRAM file, which can only be read with the FASTA file it was made with. Add that file under "Tracks".`)
   return ['-T', reference.path]
 }
 
@@ -125,6 +126,7 @@ export async function openFasta(fasta, index) {
   const indexURL = index ?? await indexFasta(fasta)
   const id = `reference${mountedFiles++}.fa`
   const [path] = await mount([{ name: id, file: fasta }, { name: `${id}.fai`, file: indexURL }])
-  const [firstChromosome] = (await indexURL.text()).split('\t')
-  return { name: fasta.name, fastaURL: fasta, indexURL, path, firstChromosome }
+  const chromosomes = await indexURL.text()
+  const [firstChromosome] = chromosomes.split('\t')
+  return { name: fasta.name, fastaURL: fasta, indexURL, indexName: index?.name, path, firstChromosome, isGrch38: isGrch38(chromosomes) }
 }

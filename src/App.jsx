@@ -4,24 +4,31 @@ import IntervalsPanel from './IntervalsPanel.jsx'
 import NavigationBar from './NavigationBar.jsx'
 import GeneMenu from './GeneMenu.jsx'
 import ReadMenu from './ReadMenu.jsx'
+import SaveMenu from './SaveMenu.jsx'
 import SettingsPanel from './SettingsPanel.jsx'
 import { download, imageName, zipImages } from './download.js'
 import { exampleSettings, fetchExample } from './example.js'
 import { listenToGestures } from './gestures.js'
 import { centerLocus, formatLocus, isWholeGenome, locusWidth, shiftLocus, zoomLocus, zoomToLevel, zoomedPoint } from './locus.js'
-import { WHOLE_GENOME, findPlace, parseIntervals, wholeChromosome } from './positions.js'
+import { WHOLE_GENOME, findPlace, joinIntervals, parseIntervals, wholeChromosome } from './positions.js'
 import { findIndex, isAlignment, isIndex, openAlignment, openFasta } from './samtools.js'
-import { DEFAULTS, settingChange } from './settings.js'
+import { DEFAULTS, choicesOf, settingChange } from './settings.js'
 import { positionProblem, requestedLocus, saveSnapshot, showSnapshot } from './snapshot.js'
-import { buildTrackIndex, needsTrackIndex } from './trackIndex.js'
+import { buildTrackIndex, isGeneAnnotation, needsTrackIndex } from './trackIndex.js'
 import { HG38, chromosomeAt, chromosomeLength, isReady, visibleLocus } from './viewer.js'
 
 const TYPED = 'typed'
+const NO_GENOME = 'There is no genome. Add a FASTA file, or use hg38.'
 const NO_POSITIONS = { source: '', note: '', positions: [] }
 
 const isSameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
 
 const isTrackIndex = file => /\.(tbi|csi|idx)$/i.test(file.name)
+
+const isGenome = file => /\.(fa|fasta|fna)(\.gz)?$/i.test(file.name)
+const isGenomeIndex = file => /\.fai$/i.test(file.name)
+
+const isOwnAnnotation = ({ name, file }) => isGeneAnnotation(name ?? file.name)
 
 const TYPING = 'input:not([type=checkbox]), select, textarea'
 
@@ -36,8 +43,9 @@ export default function App() {
   const opening = useRef(0)
   const wanted = useRef(new Set())
   const nextTrackId = useRef(0)
-  const exampleRequest = useRef(0)
-  const [example, setExample] = useState(false)
+  const session = useRef(0)
+  const genomeRequest = useRef(0)
+  const [timesCleared, setTimesCleared] = useState(0)
   const [bams, setBams] = useState([])
   const [alignments, setAlignments] = useState([])
   const [indexing, setIndexing] = useState([])
@@ -47,11 +55,13 @@ export default function App() {
   const [heights, setHeights] = useState(new Map())
   const [order, setOrder] = useState([])
   const [reference, setReference] = useState(HG38)
+  const [openingGenome, setOpeningGenome] = useState('')
   const [{ source, note, positions }, setPositionList] = useState(NO_POSITIONS)
   const [typed, setTyped] = useState(null)
   const [current, setCurrent] = useState(TYPED)
   const [lastListed, setLastListed] = useState(-1)
   const [menu, setMenu] = useState(null)
+  const [saveMenu, setSaveMenu] = useState(null)
   const [defaults, setDefaults] = useState(DEFAULTS)
   const [changes, setChanges] = useState({})
   const [scope, setScope] = useState('all')
@@ -62,13 +72,13 @@ export default function App() {
   const [tooWide, setTooWide] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const start = useMemo(() => (reference === HG38 ? WHOLE_GENOME : wholeChromosome(reference.firstChromosome)), [reference])
+  const start = useMemo(() => (!reference || reference === HG38 ? WHOLE_GENOME : wholeChromosome(reference.firstChromosome)), [reference])
   const position = positions[current] ?? typed ?? start
   const listIndex = current === TYPED ? lastListed : current
   const change = changes[current]
   const settings = useMemo(() => ({ ...defaults, ...change?.settings }), [defaults, change?.settings])
   const problems = positions.map((item, i) => positionProblem(item, bams) ?? failures[i])
-  const problem = positionProblem(position, bams)
+  const problem = reference ? positionProblem(position, bams) : NO_GENOME
   const currentProblem = problem ?? failures[current]
 
   function requestFor(i, item) {
@@ -213,28 +223,36 @@ export default function App() {
     }
   }, [])
 
-  function leaveExample() {
-    exampleRequest.current++
-    if (!example) return
+  function clearData() {
+    session.current++
     opening.current++
-    setExample(false)
-    setBams([])
+    for (const { build } of preparing) build.abort()
+    wanted.current = new Set()
+    chooseGenome(HG38)
     setAlignments([])
+    setIndexing([])
+    setBams([])
     setExtras([])
+    setHeights(new Map())
+    setOrder([])
+    setDefaults(DEFAULTS)
+    setScope('all')
+    setTyped(null)
+    setError('')
+    setTimesCleared(times => times + 1)
     listPositions(NO_POSITIONS)
   }
 
   function loadExample() {
     for (const { build } of preparing) build.abort()
-    const id = ++exampleRequest.current
+    const id = ++session.current
     return load('Loading the example…', async () => {
       const { alignments: entries, positions: file, tracks } = await fetchExample()
       const [text, ...opened] = await Promise.all([file.text(), ...entries.map(entry => openAlignment(entry))])
-      if (id !== exampleRequest.current) return
+      if (id !== session.current) return
       opening.current++
       wanted.current = new Set(entries)
-      setExample(true)
-      setReference(HG38)
+      chooseGenome(HG38)
       setAlignments(entries)
       setIndexing([])
       setBams(opened)
@@ -258,10 +276,11 @@ export default function App() {
   }
 
   function addFiles(files) {
-    const companions = files.filter(file => isIndex(file) || isTrackIndex(file))
+    const genome = files.find(isGenome)
+    const companions = files.filter(file => isIndex(file) || isTrackIndex(file) || isGenomeIndex(file))
     const reads = files.filter(isAlignment)
-    const others = files.filter(file => !isAlignment(file) && !companions.includes(file))
-    const updated = example ? [] : [...alignments]
+    const others = files.filter(file => !isAlignment(file) && !isGenome(file) && !companions.includes(file))
+    const updated = [...alignments]
     const added = reads
       .filter(file => !updated.some(alignment => isSameFile(alignment.file, file)))
       .map(file => ({ file, index: findIndex(file, companions) }))
@@ -272,7 +291,7 @@ export default function App() {
     }))
     const unmatched = []
     let indexed = false
-    for (const index of companions.filter(file => ![...added, ...tracks].some(item => item.index === file))) {
+    for (const index of companions.filter(file => !(genome && isGenomeIndex(file)) && ![...added, ...tracks].some(item => item.index === file))) {
       const matches = updated.filter(({ file }) => findIndex(file, [index]))
       const match = matches.find(alignment => !alignment.index) ?? matches.at(-1)
       if (match) {
@@ -282,10 +301,13 @@ export default function App() {
         unmatched.push(index)
       }
     }
-    if (added.length || tracks.length) leaveExample()
+    if (added.length || tracks.length) session.current++
     setError('')
+    if (genome && /\.gz$/i.test(genome.name)) setError(`${genome.name} is compressed. Add the uncompressed FASTA file.`)
+    else if (genome) openGenome(genome, companions.find(isGenomeIndex))
     const ready = tracks.filter(track => !needsTrackIndex(track))
     if (ready.length) setExtras(all => [...all, ...ready])
+    if (ready.some(isOwnAnnotation)) showRefSeq(false)
     tracks.filter(needsTrackIndex).forEach(prepareTrack)
     if (added.length || indexed) openAlignments([...updated, ...added])
     if (unmatched.length) {
@@ -302,10 +324,22 @@ export default function App() {
         onStep: step => setPreparing(all => all.map(track => (track.id === id ? { ...track, step } : track))),
       })
       setExtras(all => [...all, { id, name: file.name, ...built }])
+      if (isGeneAnnotation(file.name)) showRefSeq(false)
     } catch (reason) {
       if (!build.signal.aborted) setError(reason.message)
     }
     setPreparing(all => all.filter(track => track.id !== id))
+  }
+
+  function removeTrack(removed) {
+    const left = extras.filter(extra => extra !== removed)
+    setExtras(left)
+    if (isOwnAnnotation(removed) && !left.some(isOwnAnnotation)) showRefSeq(true)
+  }
+
+  function showRefSeq(showGenes) {
+    setDefaults(all => ({ ...all, showGenes }))
+    setChanges(all => editSettings(all, own => without(own, 'showGenes')))
   }
 
   function chooseIndex(chosen, index) {
@@ -347,21 +381,26 @@ export default function App() {
     }))
   }
 
-  function chooseReference(files) {
-    if (!files) {
-      setReference(HG38)
-      setFailures({})
-      return
-    }
-    const fasta = files.find(file => /\.(fa|fasta|fna)$/i.test(file.name))
-    const index = files.find(file => /\.fai$/i.test(file.name))
-    if (!fasta) return setError('Choose an uncompressed .fa or .fasta file.')
-    leaveExample()
+  function chooseGenome(genome) {
+    genomeRequest.current++
+    setOpeningGenome('')
+    setReference(genome)
     setTyped(place => (place?.wholeGenome ? null : place))
-    return load(index ? 'Opening the reference…' : 'Indexing the reference…', async () => {
-      setReference({ id: `${fasta.name}:${fasta.size}:${fasta.lastModified}`, ...await openFasta(fasta, index) })
-      setFailures({})
-    })
+    setFailures({})
+  }
+
+  async function openGenome(fasta, index) {
+    const id = ++genomeRequest.current
+    const isCurrent = () => id === genomeRequest.current
+    setOpeningGenome(fasta.name)
+    try {
+      const opened = await openFasta(fasta, index)
+      if (isCurrent()) chooseGenome({ id: `${fasta.name}:${fasta.size}:${fasta.lastModified}`, ...opened })
+    } catch (reason) {
+      if (!isCurrent()) return
+      setOpeningGenome('')
+      setError(reason.message)
+    }
   }
 
   function listPositions(list) {
@@ -372,18 +411,25 @@ export default function App() {
     setFailures({})
   }
 
+  function addIntervals(added) {
+    session.current++
+    if (!positions.length) return listPositions(added)
+    const list = joinIntervals({ source, note, positions }, added)
+    setPositionList(list)
+    goTo(Math.min(positions.length, list.positions.length - 1))
+  }
+
   function openIntervals(file) {
     return load('Reading the intervals…', async () => {
       const list = parseIntervals(await file.text(), file.name)
       if (!list.positions.length) throw new Error(`${file.name} has no BED intervals.`)
-      leaveExample()
-      listPositions(list)
+      addIntervals(list)
     })
   }
 
   function search(text) {
     return load('Looking it up…', async () => {
-      setTyped(await findPlace(text, bams, reference === HG38))
+      setTyped(await findPlace(text, bams, reference))
       setCurrent(TYPED)
       setChanges(all => without(all, TYPED))
       setFailures(all => without(all, TYPED))
@@ -391,8 +437,7 @@ export default function App() {
   }
 
   function pasteIntervals(text) {
-    leaveExample()
-    listPositions(parseIntervals(text, 'Pasted intervals'))
+    addIntervals(parseIntervals(text, 'Pasted intervals'))
   }
 
   function changeSetting(key, value) {
@@ -431,10 +476,15 @@ export default function App() {
     setChanges(all => editSettings(all, () => ({})))
   }
 
-  async function saveOne() {
+  function chooseFormat(event) {
+    const { left, bottom } = event.currentTarget.getBoundingClientRect()
+    setSaveMenu({ x: left, y: bottom + 4 })
+  }
+
+  async function saveOne(format) {
     setSaving(true)
     await load('Saving the image…', async () => {
-      const image = await saveSnapshot(requestFor(current, position))
+      const [image] = await saveSnapshot(requestFor(current, position), [format])
       download(image, imageName(position, image))
     })
     setSaving(false)
@@ -451,7 +501,8 @@ export default function App() {
         const known = positionProblem(item, bams)
         try {
           if (known) throw new Error(known)
-          images.push({ position: item, blob: await saveSnapshot(requestFor(i, item)) })
+          const blobs = await saveSnapshot(requestFor(i, item), ['png', 'svg'])
+          images.push(...blobs.map(blob => ({ position: item, blob })))
         } catch (reason) {
           failed.push({ position: item, reason: reason.message })
           if (!known) fail(i, reason.message)
@@ -460,7 +511,7 @@ export default function App() {
       setCurrent(current)
       if (!images.length) throw new Error('No image could be made. The reasons are shown in the list of intervals.')
       download(await zipImages(images, failed), 'igv_snapshots.zip')
-      if (failed.length) setError(`${images.length} images were saved and ${failed.length} failed. The reasons are in the list and in failed_intervals.txt.`)
+      if (failed.length) setError(`${positions.length - failed.length} intervals were saved and ${failed.length} failed. The reasons are in the list and in failed_intervals.txt.`)
     })
     setSaving(false)
   }
@@ -481,7 +532,6 @@ export default function App() {
           <p>Batch IGV snapshots from a BED file. Your files stay in the browser.</p>
         </header>
         <FilesPanel
-          example={example && (alignments.length > 0 || extras.length > 0 || positions.length > 0)}
           reference={reference}
           alignments={alignments}
           indexing={indexing}
@@ -490,15 +540,22 @@ export default function App() {
           heights={heights}
           disabled={saving}
           onExample={loadExample}
-          onReference={chooseReference}
+          onClearData={clearData}
+          openingGenome={openingGenome}
+          onUseHg38={() => chooseGenome(HG38)}
+          onRemoveGenome={() => chooseGenome(null)}
+          onCancelGenome={() => chooseGenome(reference)}
           onAdd={addFiles}
           onHeight={(file, height) => setHeights(all => new Map([...all, [file, height]]))}
           onChooseIndex={chooseIndex}
           onRemoveAlignment={removeAlignment}
           onRemoveIndex={removeIndex}
-          onRemoveTrack={removed => setExtras(all => all.filter(extra => extra !== removed))}
+          onRemoveTrack={removeTrack}
+          refSeq={{ name: choicesOf('geneTranscripts')[defaults.geneTranscripts], isShown: defaults.showGenes }}
+          onShowRefSeq={showRefSeq}
         />
         <IntervalsPanel
+          key={timesCleared}
           source={source}
           note={note}
           intervals={positions}
@@ -513,7 +570,7 @@ export default function App() {
         />
         <SettingsPanel
           settings={settings}
-          trackTypes={reference === HG38 ? ['genes', ...trackTypes] : trackTypes}
+          trackTypes={reference?.isGrch38 ? ['genes', ...trackTypes] : trackTypes}
           isSinglePosition={position.start === position.end && !position.exact && !position.wholeGenome && !position.wholeChromosome}
           scope={scope}
           canReset={canReset}
@@ -529,19 +586,20 @@ export default function App() {
         <header>
           <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
           <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
-          <NavigationBar disabled={saving} usesHg38={reference === HG38} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
-          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} onClick={saveOne}>Save this image</button>
-          <button className="main" disabled={!bams.length || !positions.length || saving || preparing.length > 0} onClick={saveAll}>
+          <NavigationBar disabled={saving} canFindGenes={Boolean(reference?.isGrch38)} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
+          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={chooseFormat}>Save this image</button>
+          <button className="main" disabled={!bams.length || !positions.length || !reference || saving || preparing.length > 0} onClick={saveAll}>
             {positions.length > 1 ? `Save all ${positions.length} as ZIP` : 'Save all as ZIP'}
           </button>
           <span className="status" role="status">{status}</span>
         </header>
         {messages.map(message => <p key={message} className="message" role="alert">{message}</p>)}
-        {!bams.length && <p className="start">Add a BAM or CRAM file to see reads. Your files stay on this computer.</p>}
+        {!bams.length && reference && <p className="start">Add a BAM or CRAM file to see reads. Your files stay on this computer.</p>}
         {bams.length > 0 && tooWide && !currentProblem && (
           <p className="start">The region is too wide to draw the reads. Zoom in with +, or drag across the ruler.</p>
         )}
         <div ref={view} className={failures[current] ? 'view blank' : 'view'} hidden={Boolean(problem)} />
+        {saveMenu && <SaveMenu menu={saveMenu} onSave={saveOne} onClose={() => setSaveMenu(null)} />}
         {menu?.onGenes && <GeneMenu menu={menu} settings={settings} onChange={changeSetting} onClose={() => setMenu(null)} />}
         {menu && !menu.onGenes && (
           <ReadMenu

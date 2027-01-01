@@ -3,8 +3,6 @@ import { changedTrackOptions, choicesOf, trackSettings } from './settings.js'
 
 const NO_RULER = { track: { height: 0 }, setTrackHeight() {} }
 const BROWSER_SETTINGS = ['showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram', 'showCytobandNames', 'showCenterGuide']
-export const MAX_VISIBLE_WINDOW = 100000
-const MAX_ANNOTATION_WINDOW = 10000000
 const TOUCH_MARGIN = 14
 const SEQUENCE = 'sequence'
 const GENE_TRACK = 'genes'
@@ -43,6 +41,7 @@ const extraTracks = new Map()
 export const HG38 = {
   id: 'hg38',
   name: 'hg38',
+  isGrch38: true,
   firstChromosome: 'chr1',
   twoBitURL: 'https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.2bit',
   chromSizesURL: 'https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.chrom.sizes',
@@ -56,6 +55,9 @@ const GENES = {
   format: 'refgene',
   indexed: false,
 }
+
+const intervalWindow = ({ row, start, end }) => (row ? Math.ceil((end - start + 1) * 1.01) : 0)
+export const readWindow = (settings, position) => Math.max(settings.visibilityWindow * 1000, intervalWindow(position))
 
 export const isReady = () => Boolean(browserKey)
 
@@ -204,6 +206,7 @@ async function openBrowser(container, reference, settings) {
 }
 
 function sortReads(track, settings, position) {
+  if (!settings.sort) return
   const { coverageMap } = track.trackView.viewports[0].cachedFeatures ?? {}
   const covered = coverageMap?.coverage[position.sortPos - 1 - coverageMap.bpStart]
   if (settings.sort === 'BASE' && !covered) return
@@ -269,7 +272,7 @@ export function fitTracks(request = fitted) {
   const columns = browser.columnContainer.getBoundingClientRect()
   const top = columns.top - viewElement.getBoundingClientRect().top + viewElement.scrollTop
   const otherTracks = columns.height - tracks.reduce((sum, { height }) => sum + height, 0)
-  const awaitedGenes = settings.showGenes && !genes && browser.genome.id === HG38.id ? geneHeight + TRACK_GAP : 0
+  const awaitedGenes = wantsGenes(request) && !genes ? geneHeight + TRACK_GAP : 0
   const free = Math.floor(viewElement.clientHeight - top - otherTracks - awaitedGenes)
   const automatic = measured.filter((_, i) => !wanted[i])
   const shared = shareHeight(automatic.map(({ needed }) => needed), free - wanted.reduce((sum, height) => sum + Number(height), 0))
@@ -346,14 +349,9 @@ export function dropTrack() {
 async function loadExtraTrack({ id, name, file, index }) {
   try {
     const track = await browser.loadTrack({ id: extraTrack(id), order: ranks.get(extraTrack(id)), name: name ?? file.name, url: file, indexURL: index, indexed: Boolean(index) })
-    const smallestWindow = name && track.type === 'annotation' ? MAX_ANNOTATION_WINDOW : MAX_VISIBLE_WINDOW
-    if (track.visibilityWindow > 0 && track.visibilityWindow < smallestWindow) {
-      track.visibilityWindow = smallestWindow
-      await track.trackView.updateViews()
-    }
     if (track.type === 'interact') prepareInteractions(track)
     if (track.type === 'annotation') prepareFeatures(track)
-    return { track, original: {}, styled: '{}' }
+    return { track, visibilityWindow: track.visibilityWindow, original: {}, styled: '{}' }
   } catch (reason) {
     const [message] = reason.message.split('\n')
     return { problem: message.includes('Unrecognized track') ? `igv.js does not know the file type of ${file.name}.` : message }
@@ -391,6 +389,7 @@ function setScale(track, { max, min, sameScale }) {
 }
 
 export async function styleExtraTracks({ settings, heights }, position) {
+  await showWholeInterval(position)
   const changed = [...extraTracks].filter(([{ file }, extra]) => {
     const { track, styled } = extra
     if (!track) return false
@@ -420,6 +419,15 @@ export async function styleExtraTracks({ settings, heights }, position) {
   }
 }
 
+async function showWholeInterval(position) {
+  for (const { track, visibilityWindow } of extraTracks.values()) {
+    const wanted = Math.max(visibilityWindow, intervalWindow(position))
+    if (!(visibilityWindow > 0) || track.visibilityWindow === wanted) continue
+    track.visibilityWindow = wanted
+    await track.trackView.updateViews()
+  }
+}
+
 export const loadedTrackTypes = () => [...extraTracks.values()].flatMap(({ track }) => track?.type ?? [])
 
 async function showExtraTracks(request, position) {
@@ -436,7 +444,7 @@ async function showExtraTracks(request, position) {
   return [...extraTracks.values()].map(({ problem }) => problem).filter(Boolean)
 }
 
-const wantsGenes = ({ reference, settings }) => settings.showGenes && reference === HG38
+const wantsGenes = ({ reference, settings }) => settings.showGenes && reference.isGrch38
 
 export const needsGenes = request => wantsGenes(request) && genes?.table !== request.settings.geneTranscripts
 
@@ -504,7 +512,7 @@ export async function draw(request) {
         height: lastHeights.get(readsTrack(id)) ?? MIN_TRACK_HEIGHT,
         minHeight: 20,
         autoHeight: false,
-        visibilityWindow: MAX_VISIBLE_WINDOW,
+        visibilityWindow: readWindow(settings, position),
       })
       tracks.push(track)
       if (!position.wholeGenome) sortReads(track, settings, position)

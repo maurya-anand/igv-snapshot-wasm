@@ -1,4 +1,5 @@
 const SORT_ORDERS = {
+  '': 'none',
   BASE: 'base at position',
   strand: 'read strand',
   START: 'start',
@@ -119,7 +120,7 @@ export const SETTING_GROUPS = [
       number('squishedRowHeight', 'Row height (px)', 3, { min: 1, visible: s => s.displayMode === 'SQUISHED' }),
       choice('groupBy', 'Group alignments by', '', GROUP_MODES),
       text('groupTag', 'Group tag', 'RG', { visible: s => s.groupBy === 'tag' }),
-      choice('sort', 'Sort alignments by', 'BASE', SORT_ORDERS),
+      choice('sort', 'Sort alignments by', '', SORT_ORDERS),
       text('sortTag', 'Sort tag', 'HP', { visible: s => s.sort === 'TAG' }),
       check('reverseSort', 'Reverse sorting', false),
       choice('colorBy', 'Color alignments by', 'unexpectedPair', COLOR_MODES, { resettable: true }),
@@ -208,13 +209,6 @@ export const SETTING_GROUPS = [
     ],
   },
   {
-    level: 'basic',
-    tab: 'Image',
-    settings: [
-      choice('imageFormat', 'Image format', 'png', { png: 'PNG', svg: 'SVG' }),
-    ],
-  },
-  {
     level: 'advanced',
     tab: 'Read filters',
     settings: [
@@ -223,7 +217,8 @@ export const SETTING_GROUPS = [
       check('hideSupplementary', 'Filter supplementary alignments', false),
       text('readGroup', 'Read group'),
       text('samtoolsOptions', 'samtools options', '', { placeholder: '-d HP:1' }),
-      number('samplingDepth', 'Max reads per 100 bp', 100000, { min: 1 }),
+      number('samplingDepth', 'Max reads per 100 bp', 500, { min: 1 }),
+      number('visibilityWindow', 'Visibility range (kb)', 30, { min: 1 }),
     ],
   },
   {
@@ -269,8 +264,8 @@ export const SETTING_GROUPS = [
     level: 'advanced',
     tab: 'Heights',
     settings: [
-      number('readsHeight', 'Read track (px)', '', { min: 50, placeholder: 'auto' }),
-      number('coverageTrackHeight', 'Coverage (px)', 50, { min: 10, needs: NEEDS.coverage }),
+      number('readsHeight', 'Read track (px)', '', { min: 10, resettable: true, placeholder: 'auto' }),
+      number('coverageTrackHeight', 'Coverage (px)', 50, { min: 10, resettable: true, needs: NEEDS.coverage }),
     ],
   },
   {
@@ -278,7 +273,7 @@ export const SETTING_GROUPS = [
     tab: 'Heights',
     trackTypes: ['genes'],
     settings: [
-      number('geneHeight', 'Gene annotation (px)', '', { min: 20, placeholder: 'auto', needs: NEEDS.genes }),
+      number('geneHeight', 'Gene annotation (px)', '', { min: 10, resettable: true, placeholder: 'auto', needs: NEEDS.genes }),
     ],
   },
   {
@@ -286,7 +281,7 @@ export const SETTING_GROUPS = [
     tab: 'Heights',
     trackTypes: ['variant'],
     settings: [
-      number('variantTrackHeight', 'Variant track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('variantTrackHeight', 'Variant track (px)', '', { min: 10, resettable: true, placeholder: 'auto', option: 'height' }),
       number('variantHeight', 'Variant row (px)', 10, { min: 1, option: 'expandedVariantHeight', visible: s => s.variantRows !== 'SQUISHED' }),
       number('variantSquishedHeight', 'Variant row (px)', 2, { min: 1, option: 'squishedVariantHeight', visible: s => s.variantRows === 'SQUISHED' }),
       number('genotypeHeight', 'Genotype row (px)', 10, { min: 1, option: 'expandedCallHeight', needs: NEEDS.genotypes, visible: s => s.variantRows !== 'SQUISHED' }),
@@ -298,7 +293,7 @@ export const SETTING_GROUPS = [
     tab: 'Heights',
     trackTypes: ['annotation'],
     settings: [
-      number('featureTrackHeight', 'Feature track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('featureTrackHeight', 'Feature track (px)', '', { min: 10, resettable: true, placeholder: 'auto', option: 'height' }),
       number('featureExpandedHeight', 'Feature row (px)', 30, { min: 15, option: 'expandedRowHeight', visible: s => s.featureRows === 'EXPANDED' }),
       number('featureSquishedHeight', 'Feature row (px)', 15, { min: 5, option: 'squishedRowHeight', visible: s => s.featureRows === 'SQUISHED' }),
     ],
@@ -308,7 +303,7 @@ export const SETTING_GROUPS = [
     tab: 'Heights',
     trackTypes: ['wig'],
     settings: [
-      number('signalTrackHeight', 'Signal track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('signalTrackHeight', 'Signal track (px)', '', { min: 10, resettable: true, placeholder: 'auto', option: 'height' }),
     ],
   },
   {
@@ -316,7 +311,7 @@ export const SETTING_GROUPS = [
     tab: 'Heights',
     trackTypes: ['interact', 'interaction'],
     settings: [
-      number('interactionTrackHeight', 'Interaction track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('interactionTrackHeight', 'Interaction track (px)', '', { min: 10, resettable: true, placeholder: 'auto', option: 'height' }),
     ],
   },
   {
@@ -324,7 +319,7 @@ export const SETTING_GROUPS = [
     tab: 'Heights',
     trackTypes: ['seg', 'mut'],
     settings: [
-      number('segmentTrackHeight', 'Segment track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('segmentTrackHeight', 'Segment track (px)', '', { min: 10, resettable: true, placeholder: 'auto', option: 'height' }),
       number('segmentExpandedHeight', 'Segment row (px)', 13, { min: 1, option: 'expandedRowHeight', visible: s => s.segmentRows === 'EXPANDED' }),
       number('segmentSquishedHeight', 'Segment row (px)', 2, { min: 1, option: 'squishedRowHeight', visible: s => s.segmentRows === 'SQUISHED' }),
     ],
@@ -334,7 +329,7 @@ export const SETTING_GROUPS = [
     tab: 'Heights',
     trackTypes: ['gwas'],
     settings: [
-      number('gwasTrackHeight', 'GWAS track (px)', '', { min: 20, placeholder: 'auto', option: 'height' }),
+      number('gwasTrackHeight', 'GWAS track (px)', '', { min: 10, resettable: true, placeholder: 'auto', option: 'height' }),
     ],
   },
   {
@@ -509,7 +504,7 @@ export const choicesOf = key => allSettings.find(setting => setting.key === key)
 export const DEFAULTS = Object.fromEntries(allSettings.map(({ key, value }) => [key, value]))
 
 const HANDLED_BY_APP = new Set([
-  'window', 'imageFormat', 'displayMode', 'mapq', 'hideDuplicates', 'hideFailed', 'hideSecondary', 'hideSupplementary',
+  'window', 'visibilityWindow', 'displayMode', 'mapq', 'hideDuplicates', 'hideFailed', 'hideSecondary', 'hideSupplementary',
   'readGroup', 'samtoolsOptions', 'sort', 'sortTag', 'reverseSort', 'colorBy', 'colorTag', 'groupBy', 'groupTag',
   'highlight', 'showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram',
   'showCenterGuide', 'showCursorLine', 'showCytobandNames',

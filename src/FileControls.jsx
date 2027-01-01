@@ -30,13 +30,16 @@ export function FileName({ name, disabled, onRemove, children }) {
   )
 }
 
-export function TrackHeight({ name, min, value = '', disabled, onChange }) {
+export function TrackHeight({ name, value = '', disabled, onChange }) {
   return (
-    <TypedField
-      setting={{ type: 'number', min, value: '', placeholder: 'auto', description: `Height of ${name} (px)` }}
-      value={value}
-      disabled={disabled}
-      onChange={onChange}
-    />
+    <>
+      {value !== '' && <button className="link" aria-label={`Reset the height of ${name}`} disabled={disabled} onClick={() => onChange('')}>reset</button>}
+      <TypedField
+        setting={{ type: 'number', min: 10, value: '', placeholder: 'auto', description: `Height of ${name} (px)` }}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    </>
   )
 }

@@ -2,7 +2,7 @@ import { downloadGenes } from './genes.js'
 import { atLeastMinWidth } from './locus.js'
 import { choicesOf, onlyReadSettings, samtoolsFilters } from './settings.js'
 import { contigName, countReads, cutReads } from './samtools.js'
-import { MAX_VISIBLE_WINDOW, addGenes, draw, exportPng, exportSvg, fitTracks, growTracks, loadedTrackTypes, needsGenes, placeTracks, showLocus, styleExtraTracks, styleGenes } from './viewer.js'
+import { addGenes, draw, exportPng, exportSvg, fitTracks, growTracks, loadedTrackTypes, needsGenes, placeTracks, readWindow, showLocus, styleExtraTracks, styleGenes } from './viewer.js'
 
 let queue = Promise.resolve()
 let latest = 0
@@ -37,7 +37,7 @@ function withMargins({ start, end }) {
 }
 
 const currentLocus = ({ view, settings }, position) => view ?? defaultLocus(position, settings.window)
-const isTooWide = locus => !locus || locus.end - locus.start > MAX_VISIBLE_WINDOW
+const isTooWide = (locus, { settings, position }) => !locus || locus.end - locus.start >= readWindow(settings, position)
 const covers = (cut, locus) => cut.start <= locus.start && cut.end >= locus.end
 
 async function render(request) {
@@ -45,7 +45,7 @@ async function render(request) {
   const position = { ...withEnd(request.position, bams), sortPos: request.sortPos ?? request.position.sortPos }
   const locus = currentLocus(request, position)
   const key = JSON.stringify([bams.map(bam => bam.id), reference.id, position, onlyReadSettings(settings), request.extras.map(({ id }) => id)])
-  const tooWide = isTooWide(locus)
+  const tooWide = isTooWide(locus, request)
   if (shown?.key === key && (tooWide || covers(shown.cut, locus))) {
     if (shown.moved !== view && locus) await showLocus(locus)
     shown.moved = view
@@ -91,7 +91,7 @@ function buildWarnings(bams, reference, position, { chromosomeLength, trackProbl
 
 function buildCaption(request, { position, filters, result: { downsampled } }, counts) {
   const { bams, reference } = request
-  const tooWide = isTooWide(currentLocus(request, position))
+  const tooWide = isTooWide(currentLocus(request, position), request)
   const place = position.start === position.end ? 'position' : 'region'
   return [
     [position.label, position.name].filter(Boolean).join(' ') + `, ${reference.name}. samtools filters: ${filters.join(' ')}`,
@@ -123,11 +123,13 @@ export function showSnapshot(request) {
     if (id !== latest) return
     const { position, warnings } = await render(request)
     addGenesLater(request, id)
-    return { warnings, trackTypes: loadedTrackTypes(), tooWide: isTooWide(currentLocus(request, position)) }
+    return { warnings, trackTypes: loadedTrackTypes(), tooWide: isTooWide(currentLocus(request, position), request) }
   })
 }
 
-export function saveSnapshot(request) {
+const EXPORTS = { png: exportPng, svg: exportSvg }
+
+export function saveSnapshot(request, formats) {
   latest++
   return enqueue(async () => {
     const snapshot = await render(request)
@@ -140,7 +142,9 @@ export function saveSnapshot(request) {
     const restoreHeights = growTracks()
     try {
       const caption = [...buildCaption(request, snapshot, counts), ...warnings, ...missing]
-      return request.settings.imageFormat === 'svg' ? exportSvg(caption) : await exportPng(caption)
+      const images = []
+      for (const format of formats) images.push(await EXPORTS[format](caption))
+      return images
     } finally {
       restoreHeights()
     }

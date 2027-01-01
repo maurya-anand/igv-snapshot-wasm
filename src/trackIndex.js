@@ -8,6 +8,7 @@ const FORMATS = [
 
 const formatOf = file => FORMATS.find(({ pattern, minSize }) => pattern.test(file.name) && file.size >= minSize)
 
+export const isGeneAnnotation = name => FORMATS[0].pattern.test(name)
 export const needsTrackIndex = ({ file, index }) => !index && Boolean(formatOf(file))
 
 export function buildTrackIndex(file, { signal, onStep }) {

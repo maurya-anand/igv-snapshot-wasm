@@ -17,35 +17,67 @@ function Index({ alignment, isBuilding, disabled, onChoose, onRemove }) {
   )
 }
 
-export default function FilesPanel({ example, reference, alignments, indexing, extras, preparing, heights, disabled, onExample, onReference, onAdd, onHeight, onChooseIndex, onRemoveAlignment, onRemoveIndex, onRemoveTrack }) {
+function Genome({ reference, disabled, onUseHg38, onRemove }) {
+  if (!reference) {
+    return (
+      <div className="file-name">
+        <span>no genome</span>
+        <button className="link" disabled={disabled} onClick={onUseHg38}>use hg38</button>
+      </div>
+    )
+  }
   return (
     <>
-      <div className="panel">
-        <button disabled={disabled} onClick={onExample}>Load example data</button>
-        {example && <p className="hint">Example data. Add your own files to replace it.</p>}
+      <FileName name={reference.name} disabled={disabled} onRemove={onRemove} />
+      {reference.fastaURL && <div className="file-name"><span>{reference.indexName ?? 'index built here'}</span></div>}
+    </>
+  )
+}
+
+function RefSeq({ name, isShown, disabled, onShow }) {
+  if (isShown) return <div><FileName name={name} disabled={disabled} onRemove={() => onShow(false)} /></div>
+  return (
+    <div>
+      <div className="file-name">
+        <span>no RefSeq annotation</span>
+        <button className="link" disabled={disabled} onClick={() => onShow(true)}>use {name}</button>
       </div>
-      <details className="panel" open>
-        <summary>Genome</summary>
-        <div className="file-row">
-          <p className="hint">{reference.fastaURL ? 'Your own FASTA' : 'hg38, read from UCSC, which sees the regions you view'}</p>
-          <FileButton label="Choose a FASTA file" text="Use my FASTA" accept=".fa,.fasta,.fna,.fai" multiple disabled={disabled} onChoose={onReference} />
-        </div>
-        {reference.fastaURL && <FileName name={reference.name} disabled={disabled} onRemove={() => onReference(null)} />}
-      </details>
+    </div>
+  )
+}
+
+export default function FilesPanel({ reference, refSeq, openingGenome, alignments, indexing, extras, preparing, heights, disabled, onExample, onClearData, onUseHg38, onRemoveGenome, onCancelGenome, onShowRefSeq, onAdd, onHeight, onChooseIndex, onRemoveAlignment, onRemoveIndex, onRemoveTrack }) {
+  const hasFiles = alignments.length + extras.length + preparing.length > 0
+  return (
+    <>
+      <div className="shortcuts">
+        <button className="link" disabled={disabled} onClick={onExample}>Load example data</button>
+        <button className="link" disabled={disabled} onClick={onClearData}>Clear data</button>
+      </div>
       <details className="panel" open>
         <summary>Tracks</summary>
         <div className="file-row">
-          <p className="hint">BAM, CRAM, VCF, BED, GFF, bigWig and others</p>
-          <FileButton label="Add track files" text="Add files" multiple disabled={disabled} onChoose={onAdd} />
+          <p className="hint">FASTA, BAM, CRAM, VCF, BED, GFF, bigWig and others</p>
+          <FileButton className={hasFiles ? 'button' : 'button main'} label="Add track files" text="Add files" multiple disabled={disabled} onChoose={onAdd} />
         </div>
-        {alignments.length + extras.length + preparing.length > 0 && (
+        <div className="genome">
+          <Genome reference={reference} disabled={disabled} onUseHg38={onUseHg38} onRemove={onRemoveGenome} />
+          {openingGenome && (
+            <div>
+              <FileName name={openingGenome} disabled={disabled} onRemove={onCancelGenome} />
+              <div className="file-name"><span role="status">opening…</span></div>
+            </div>
+          )}
+          {reference?.isGrch38 && <RefSeq {...refSeq} disabled={disabled} onShow={onShowRefSeq} />}
+        </div>
+        {hasFiles && (
           <>
             <p className="heights hint">Height (px)</p>
             <ul className="file-list">
               {alignments.map((alignment, i) => (
                 <li key={i}>
                   <FileName name={alignment.file.name} disabled={disabled} onRemove={() => onRemoveAlignment(alignment)}>
-                    <TrackHeight name={alignment.file.name} min={50} value={heights.get(alignment.file)} disabled={disabled} onChange={height => onHeight(alignment.file, height)} />
+                    <TrackHeight name={alignment.file.name} value={heights.get(alignment.file)} disabled={disabled} onChange={height => onHeight(alignment.file, height)} />
                   </FileName>
                   <Index
                     alignment={alignment}
@@ -59,7 +91,7 @@ export default function FilesPanel({ example, reference, alignments, indexing, e
               {extras.map(extra => (
                 <li key={extra.id}>
                   <FileName name={extra.name ?? extra.file.name} disabled={disabled} onRemove={() => onRemoveTrack(extra)}>
-                    <TrackHeight name={extra.name ?? extra.file.name} min={20} value={heights.get(extra.file)} disabled={disabled} onChange={height => onHeight(extra.file, height)} />
+                    <TrackHeight name={extra.name ?? extra.file.name} value={heights.get(extra.file)} disabled={disabled} onChange={height => onHeight(extra.file, height)} />
                   </FileName>
                   {extra.name && <div className="file-name"><span>index built here</span></div>}
                 </li>

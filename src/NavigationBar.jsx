@@ -3,7 +3,7 @@ import { suggestGenes } from './genes.js'
 import { formatLocus, locusWidth, maxZoomLevel, zoomLevel } from './locus.js'
 import { chromosomeLength, watchLocus } from './viewer.js'
 
-export default function NavigationBar({ disabled, usesHg38, onSearch, onZoom, onZoomTo }) {
+export default function NavigationBar({ disabled, canFindGenes, onSearch, onZoom, onZoomTo }) {
   const slidingFrom = useRef(null)
   const lookup = useRef('')
   const [locus, setLocus] = useState(null)
@@ -35,7 +35,7 @@ export default function NavigationBar({ disabled, usesHg38, onSearch, onZoom, on
     lookup.current = text
     setGenes([])
     setMarked(-1)
-    if (!usesHg38 || !/^[a-z][\w.-]+$/i.test(text)) return
+    if (!canFindGenes || !/^[a-z][\w.-]+$/i.test(text)) return
     suggestGenes(text).then(found => { if (lookup.current === text) setGenes(found) }, () => {})
   }
 
