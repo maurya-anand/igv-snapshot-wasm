@@ -2,6 +2,7 @@
 
 [![Build](https://github.com/maurya-anand/igv-snapshot-wasm/actions/workflows/deploy.yml/badge.svg)](https://github.com/maurya-anand/igv-snapshot-wasm/actions/workflows/deploy.yml)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25863943-blue)](https://doi.org/10.5281/zenodo.25863943)
+[![bio.tools](https://img.shields.io/badge/bio.tools-igv--snapshot--wasm-blue)](https://bio.tools/igv-snapshot-wasm)
 
 Open the app: <https://anandmaurya.com/igv-snapshot-wasm/>
 
@@ -48,6 +49,8 @@ You can change how the images look before you export them. Choose "All images" t
 
 If you use this app in your work, please cite it as follows:
 
+> bio.tools ID: [biotools:igv-snapshot-wasm](https://bio.tools/igv-snapshot-wasm)
+>
 > Anand Maurya. (2027). maurya-anand/igv-snapshot-wasm. Zenodo. [https://doi.org/10.5281/zenodo.25863943](https://doi.org/10.5281/zenodo.25863943)
 
 ## References

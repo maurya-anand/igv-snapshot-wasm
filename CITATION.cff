@@ -15,6 +15,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.25863943
     description: Zenodo
+  - type: other
+    value: biotools:igv-snapshot-wasm
+    description: bio.tools registry entry
 repository-code: 'https://github.com/maurya-anand/igv-snapshot-wasm'
 url: 'https://anandmaurya.com/igv-snapshot-wasm/'
 abstract: >-
