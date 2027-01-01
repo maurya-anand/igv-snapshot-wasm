@@ -704,7 +704,7 @@ main header {
 .popup-menu p {
   margin: 0;
   padding: 6px 14px 2px;
-  color: var(--gray-500);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
