@@ -42,8 +42,9 @@ You can change how the images look before you export them. Choose "All images" t
 ## Components
 
 - [igv.js](https://github.com/igvteam/igv.js)
-- [samtools](https://www.htslib.org)
-- [biowasm](https://biowasm.com) and [Aioli](https://github.com/biowasm/aioli)
+- WebAssembly tools from [biowasm](https://biowasm.com), run with [Aioli](https://github.com/biowasm/aioli)
+  - [samtools](https://www.htslib.org)
+  - [bgzip and tabix](https://www.htslib.org)
 
 ## Citation
 
