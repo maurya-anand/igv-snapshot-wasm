@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+title: igv-snapshot-wasm
+message: >-
+  If you use this software, please cite it using the
+  metadata from this file.
+type: software
+authors:
+  - given-names: Anand
+    family-names: Maurya
+    email: anandmaurya@hotmail.com
+    orcid: 'https://orcid.org/0000-0002-6204-2164'
+version: 1.0.0
+date-released: '2027-01-01'
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25863943
+    description: Zenodo
+repository-code: 'https://github.com/maurya-anand/igv-snapshot-wasm'
+url: 'https://anandmaurya.com/igv-snapshot-wasm/'
+abstract: >-
+  A web app that makes IGV snapshots in batch from a BED
+  file, using igv.js and samtools compiled to WebAssembly.
+keywords:
+  - IGV
+  - Genome Visualization
+  - WebAssembly
+license: MIT
