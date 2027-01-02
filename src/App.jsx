@@ -313,6 +313,7 @@ export default function App() {
     hasOwnData.current = true
     const genome = files.find(isGenome)
     const companions = files.filter(file => isIndex(file) || isTrackIndex(file) || isGenomeIndex(file))
+    const genomeIndex = genome && findIndex(genome, companions)
     const reads = files.filter(isAlignment)
     const others = files.filter(file => !isAlignment(file) && !isGenome(file) && !companions.includes(file))
     const updated = [...alignments]
@@ -326,7 +327,7 @@ export default function App() {
     }))
     const unmatched = []
     let indexed = false
-    for (const index of companions.filter(file => !(genome && isGenomeIndex(file)) && ![...added, ...tracks].some(item => item.index === file))) {
+    for (const index of companions.filter(file => file !== genomeIndex && ![...added, ...tracks].some(item => item.index === file))) {
       const matches = updated.filter(({ file }) => findIndex(file, [index]))
       const match = matches.find(alignment => !alignment.index) ?? matches.at(-1)
       if (match) {
@@ -339,7 +340,7 @@ export default function App() {
     if (added.length || tracks.length) session.current++
     setError('')
     if (genome && /\.gz$/i.test(genome.name)) setError(`${genome.name} is compressed. Add the uncompressed FASTA file.`)
-    else if (genome) openGenome(genome, companions.find(isGenomeIndex))
+    else if (genome) openGenome(genome, genomeIndex)
     const ready = tracks.filter(track => !needsTrackIndex(track))
     if (ready.length) setExtras(all => [...all, ...ready])
     if (ready.some(isOwnAnnotation)) showRefSeq(false)
@@ -560,7 +561,9 @@ export default function App() {
       setCurrent(current)
       if (isCanceled.current) return
       if (!images.length) throw new Error('No image could be made. The reasons are shown in the list of intervals.')
-      download(await zipImages(images, failed), 'igv_snapshots.zip')
+      const zip = await zipImages(images, failed)
+      if (isCanceled.current) return
+      download(zip, 'igv_snapshots.zip')
       if (failed.length) setError(`${positions.length - failed.length} of ${positions.length} intervals were saved completely. The reasons for the others are in failed_intervals.txt.`)
       else announce(`Saved ${positions.length} ${positions.length === 1 ? 'interval' : 'intervals'}`)
     })
@@ -577,6 +580,8 @@ export default function App() {
     || Object.values(changes).some(isCustomized)
   const canReset = scope === 'all' ? changesForAll : isCustomized(change)
   const isChanged = key => (scope === 'all' ? defaults[key] !== DEFAULTS[key] : key in (change?.settings ?? {}))
+  const isOpening = alignments.some(({ file }) => !bams.some(bam => bam.file === file))
+  const isLoading = isOpening || preparing.length > 0 || Boolean(openingGenome)
   const busy = status || (isDrawing && !problem && !saving && 'Drawing…')
   const viewClass = ['view', currentProblem && 'blank', (busy || saving) && 'busy', busy && !saving && 'faded'].filter(Boolean).join(' ')
   const messages = [error, currentProblem, ...(currentProblem ? [] : warnings)].filter(Boolean)
@@ -648,10 +653,10 @@ export default function App() {
           <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
           <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
           <NavigationBar disabled={saving} invalid={currentProblem && position.label} canFindGenes={Boolean(reference?.isGrch38)} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
-          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={event => setSaveMenu(placeBelow(event))}>
+          <button disabled={!bams.length || saving || isLoading || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={event => setSaveMenu(placeBelow(event))}>
             {saving && !savingAll ? <><i className="spinner" />Saving image…</> : 'Save this image'}
           </button>
-          <button className="main" disabled={!bams.length || !positions.length || !reference || saving || preparing.length > 0} onClick={saveAll}>
+          <button className="main" disabled={!bams.length || !positions.length || !reference || saving || isLoading} onClick={saveAll}>
             {positions.length > 1 ? `Save all ${positions.length} as ZIP` : 'Save all as ZIP'}
           </button>
         </header>

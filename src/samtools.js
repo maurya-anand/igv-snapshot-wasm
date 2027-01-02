@@ -1,9 +1,9 @@
-import Aioli from '@biowasm/aioli'
 import { isGrch38 } from './grch38.js'
-
-const urlCDN = new URL(`${import.meta.env.BASE_URL}biowasm`, window.location.origin).href
+import { createTools, mountIn, runIn } from './tools.js'
 
 const MAX_INDEX_BUILDS = 3
+const INDEX_TYPES = { bam: ['bai', 'csi'], cram: ['crai'] }
+const GENOME_INDEX_TYPES = ['fai']
 const building = new Set()
 const builtIndexes = new WeakMap()
 const openedBams = new WeakMap()
@@ -11,39 +11,30 @@ const openedBams = new WeakMap()
 let starting
 let mountedFiles = 0
 
-const createTools = tools => new Aioli(tools, { urlCDN, printInterleaved: false })
-
 function startTools() {
   starting ??= createTools(['samtools/1.25'])
   return starting
 }
 
-async function runIn(cli, tool, args) {
-  const { stdout, stderr } = await cli.exec(tool, args)
-  const errors = stderr.split('\n').filter(line => /^\[E::|^(samtools|view|faidx)\b.*:|^Error|^Failed/i.test(line))
-  if (errors.some(line => /BGZF|truncated|inflate/i.test(line))) throw new Error('The reads could not be read. The file is damaged, or the index belongs to another file.')
-  if (errors.length) throw new Error(errors.join(' '))
-  return stdout
-}
-
-const mountIn = (cli, files) => cli.mount(files.map(({ name, file }) => ({ name, data: file })))
 const run = async (tool, args) => runIn(await startTools(), tool, args)
 const mount = async files => mountIn(await startTools(), files)
 
 const extensionOf = file => file.name.split('.').pop().toLowerCase()
-const baseName = name => name.replace(/\.(bai|csi|crai)$/i, '').replace(/\.(bam|cram)$/i, '')
+const withoutExtension = name => name.replace(/\.\w+$/, '')
 
-async function buildIndex(file) {
-  const cli = await createTools(['samtools/1.25'])
-  const [path] = await mountIn(cli, [{ name: `input.${extensionOf(file)}`, file }])
-  const output = extensionOf(file) === 'cram' ? 'index.crai' : 'index.bai'
-  try {
-    await runIn(cli, 'samtools', ['index', path, output])
-  } catch (reason) {
-    const explanation = reason.message.includes('Unsorted positions') ? 'It is not sorted by position.' : reason.message
-    throw new Error(`${file.name} could not be indexed. ${explanation}`, { cause: reason })
-  }
-  return new File([await cli.downloadBlob(output)], output)
+function buildIndex(file) {
+  const format = extensionOf(file)
+  const output = `index.${INDEX_TYPES[format][0]}`
+  const worker = new Worker(new URL('./readIndex.worker.js', import.meta.url), { type: 'module' })
+  return new Promise((resolve, reject) => {
+    const fail = reason => reject(new Error(`${file.name} could not be indexed. ${reason}`))
+    worker.onerror = () => fail('The browser stopped the work, probably because it ran out of memory.')
+    worker.onmessage = ({ data: { index, problem } }) => {
+      if (problem) fail(problem.includes('Unsorted positions') ? 'It is not sorted by position.' : problem)
+      else resolve(new File([index], output))
+    }
+    worker.postMessage({ file, format, output })
+  }).finally(() => worker.terminate())
 }
 
 async function buildWhenFree(file, isWanted) {
@@ -82,7 +73,13 @@ async function openBam(file, index) {
 
 export const isAlignment = file => /\.(bam|cram)$/i.test(file.name)
 export const isIndex = file => /\.(bai|csi|crai)$/i.test(file.name)
-export const findIndex = (file, indexes) => indexes.find(({ name }) => baseName(name) === baseName(file.name))
+
+export function findIndex(file, indexes) {
+  const types = INDEX_TYPES[extensionOf(file)] ?? GENOME_INDEX_TYPES
+  const usable = indexes.filter(index => types.includes(extensionOf(index)))
+  const indexOf = name => usable.find(index => withoutExtension(index.name) === name)
+  return indexOf(file.name) ?? indexOf(withoutExtension(file.name))
+}
 
 export function openAlignment(alignment, isWanted) {
   if (!openedBams.has(alignment)) {

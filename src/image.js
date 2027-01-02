@@ -144,6 +144,7 @@ export async function pngBlob(image) {
     canvas.height = image.height * scale
     canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height)
     const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (!png) throw new Error('The browser could not make the PNG. The image may be too large.')
     if (!image.dpi) return png
     const metres = image.width * image.pointsPerPixel / POINTS_PER_INCH * MM_PER_INCH / 1000
     return await withPhysicalSize(png, Math.round(canvas.width / metres))

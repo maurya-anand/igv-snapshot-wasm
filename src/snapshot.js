@@ -103,7 +103,14 @@ function cutOffBars({ showCoverage, max }) {
   return [`The coverage is higher than the maximum of ${max}. The bars are cut off there, so a heterozygous variant can look like a single base.`]
 }
 
-async function viewWarnings(request, { warnings, position }) {
+function pastEnd({ view }, { chr, end, exact }, { chromosomeLength }) {
+  if (view || !exact || !(end > chromosomeLength)) return []
+  return [`${chr} ends at ${chromosomeLength.toLocaleString('en')}, so the last ${(end - chromosomeLength).toLocaleString('en')} bp of this interval are past its end.`]
+}
+
+async function viewWarnings(request, snapshot) {
+  const { position } = snapshot
+  const warnings = [...snapshot.warnings, ...pastEnd(request, position, snapshot.result)]
   if (isTooWide(currentLocus(request, position), request)) return warnings
   return [...warnings, ...await filteredOut(request), ...cutOffBars(request.settings)]
 }
