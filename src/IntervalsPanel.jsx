@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileButton, FileName } from './FileControls.jsx'
 
-export default function IntervalsPanel({ source, note, intervals, problems, customized, current, disabled, onOpen, onPaste, onSelect, onClear }) {
+export default function IntervalsPanel({ source, intervals, problems, marks, current, disabled, onOpen, onPaste, onSelect, onClear }) {
   const list = useRef(null)
   const [text, setText] = useState('')
 
@@ -25,13 +25,12 @@ export default function IntervalsPanel({ source, note, intervals, problems, cust
       {source && (
         <>
           <FileName name={source} disabled={disabled} onRemove={onClear} />
-          {note && <p className="hint">{note}</p>}
           <ol ref={list}>
             {intervals.map((interval, i) => (
               <li key={i}>
-                <button aria-current={i === current} disabled={disabled} title={problems[i] ?? interval.label} onClick={() => onSelect(i)}>
+                <button aria-current={i === current} disabled={disabled} title={problems[i] ?? (marks[i] === 'moved' ? `Moved. Click to go back to ${interval.label}` : interval.label)} onClick={() => onSelect(i)}>
                   <span>{interval.name || interval.label}</span>
-                  <i className={problems[i] ? 'failed' : ''}>{problems[i] ? 'failed' : customized[i] ? 'customized' : ''}</i>
+                  <i className={problems[i] ? 'failed' : ''}>{problems[i] ? 'failed' : marks[i]}</i>
                 </button>
               </li>
             ))}

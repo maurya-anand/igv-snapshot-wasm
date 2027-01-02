@@ -2,7 +2,6 @@ import { findGene } from './genes.js'
 import { contigName } from './samtools.js'
 import { HG38 } from './viewer.js'
 
-const MAX_POSITIONS = 200
 const MAX_INTERVAL = 100000
 
 function makePosition(chr, start, end = start) {
@@ -56,15 +55,12 @@ export async function findPlace(text, bams, reference) {
 
 export function parseIntervals(text, source) {
   const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !/^(#|track\b|browser\b)/.test(line))
-  const note = lines.length > MAX_POSITIONS ? `${source} has ${lines.length.toLocaleString('en')} rows. Only the first ${MAX_POSITIONS} are used.` : ''
-  return { source, positions: lines.slice(0, MAX_POSITIONS).map(parseInterval), note }
+  return { source, positions: lines.map(parseInterval) }
 }
 
 export function joinIntervals(list, added) {
-  const positions = [...list.positions, ...added.positions]
   return {
     source: list.source.split(', ').includes(added.source) ? list.source : `${list.source}, ${added.source}`,
-    positions: positions.slice(0, MAX_POSITIONS),
-    note: positions.length > MAX_POSITIONS ? `Only the first ${MAX_POSITIONS} intervals are used.` : added.note || list.note,
+    positions: [...list.positions, ...added.positions],
   }
 }
