@@ -12,7 +12,7 @@ import { exampleSettings, fetchExample } from './example.js'
 import { listenToGestures } from './gestures.js'
 import { centerLocus, formatLocus, isWholeGenome, locusWidth, shiftLocus, zoomLocus, zoomToLevel, zoomedPoint } from './locus.js'
 import { WHOLE_GENOME, findPlace, joinIntervals, parseIntervals, wholeChromosome } from './positions.js'
-import { findIndex, isAlignment, isIndex, openAlignment, openFasta } from './samtools.js'
+import { findIndex, indexExtensions, isAlignment, isIndex, openAlignment, openFasta } from './samtools.js'
 import { DEFAULTS, choicesOf, settingChange } from './settings.js'
 import { positionProblem, requestedLocus, saveSnapshot, showSnapshot } from './snapshot.js'
 import { buildTrackIndex, isGeneAnnotation, needsTrackIndex } from './trackIndex.js'
@@ -379,6 +379,15 @@ export default function App() {
   }
 
   function chooseIndex(chosen, index) {
+    const extensions = indexExtensions(chosen.file)
+    if (!extensions.some(extension => index.name.toLowerCase().endsWith(extension))) {
+      setError(`${index.name} cannot be the index of ${chosen.file.name}. Choose a ${extensions.join(' or ')} file.`)
+      return
+    }
+    replaceIndex(chosen, index)
+  }
+
+  function replaceIndex(chosen, index) {
     openAlignments(alignments.map(alignment => (alignment === chosen ? { file: alignment.file, index } : alignment)))
   }
 
@@ -387,7 +396,7 @@ export default function App() {
   }
 
   function removeIndex(chosen) {
-    chooseIndex(chosen, undefined)
+    replaceIndex(chosen, undefined)
   }
 
   async function openAlignments(list) {
@@ -431,7 +440,7 @@ export default function App() {
     setOpeningGenome(fasta.name)
     try {
       const opened = await openFasta(fasta, index)
-      if (isCurrent()) chooseGenome({ id: `${fasta.name}:${fasta.size}:${fasta.lastModified}`, ...opened })
+      if (isCurrent()) chooseGenome(opened)
     } catch (reason) {
       if (!isCurrent()) return
       setOpeningGenome('')
@@ -551,7 +560,7 @@ export default function App() {
         try {
           if (known) throw new Error(known)
           const { position: drawn, blobs, problem: incomplete } = await saveSnapshot(requestFor(i, item), ['png', 'svg', 'pdf'])
-          images.push(...blobs.map(blob => ({ position: drawn, blob })))
+          images.push({ position: drawn, blobs })
           if (incomplete) failed.push({ position: item, reason: incomplete })
         } catch (reason) {
           failed.push({ position: item, reason: reason.message })
@@ -580,8 +589,8 @@ export default function App() {
     || Object.values(changes).some(isCustomized)
   const canReset = scope === 'all' ? changesForAll : isCustomized(change)
   const isChanged = key => (scope === 'all' ? defaults[key] !== DEFAULTS[key] : key in (change?.settings ?? {}))
-  const isOpening = alignments.some(({ file }) => !bams.some(bam => bam.file === file))
-  const isLoading = isOpening || preparing.length > 0 || Boolean(openingGenome)
+  const isOpening = alignments.some(alignment => !bams.some(bam => bam.alignment === alignment))
+  const isLoading = Boolean(status) || isOpening || preparing.length > 0 || Boolean(openingGenome)
   const busy = status || (isDrawing && !problem && !saving && 'Drawing…')
   const viewClass = ['view', currentProblem && 'blank', (busy || saving) && 'busy', busy && !saving && 'faded'].filter(Boolean).join(' ')
   const messages = [error, currentProblem, ...(currentProblem ? [] : warnings)].filter(Boolean)

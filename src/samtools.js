@@ -56,7 +56,8 @@ function builtIndex(file, isWanted) {
   return builtIndexes.get(file)
 }
 
-async function openBam(file, index) {
+async function openBam(alignment, index) {
+  const { file } = alignment
   const format = extensionOf(file)
   const id = `sample${mountedFiles++}`
   const [path] = await mount([
@@ -68,11 +69,12 @@ async function openBam(file, index) {
     line.match(/\tSN:([^\t]+)/)[1],
     Number(line.match(/\tLN:(\d+)/)[1]),
   ]))
-  return { id, file, path, name: file.name, isCram: format === 'cram', contigs }
+  return { id, alignment, file, path, name: file.name, isCram: format === 'cram', contigs }
 }
 
 export const isAlignment = file => /\.(bam|cram)$/i.test(file.name)
 export const isIndex = file => /\.(bai|csi|crai)$/i.test(file.name)
+export const indexExtensions = file => INDEX_TYPES[extensionOf(file)].map(type => `.${type}`)
 
 export function findIndex(file, indexes) {
   const types = INDEX_TYPES[extensionOf(file)] ?? GENOME_INDEX_TYPES
@@ -84,7 +86,7 @@ export function findIndex(file, indexes) {
 export function openAlignment(alignment, isWanted) {
   if (!openedBams.has(alignment)) {
     const index = alignment.index ?? builtIndex(alignment.file, isWanted)
-    openedBams.set(alignment, Promise.resolve(index).then(file => openBam(alignment.file, file)))
+    openedBams.set(alignment, Promise.resolve(index).then(file => openBam(alignment, file)))
   }
   return openedBams.get(alignment)
 }
@@ -128,5 +130,5 @@ export async function openFasta(fasta, index) {
   const [path] = await mount([{ name: id, file: fasta }, { name: `${id}.fai`, file: indexURL }])
   const chromosomes = await indexURL.text()
   const [firstChromosome] = chromosomes.split('\t')
-  return { name: fasta.name, fastaURL: fasta, indexURL, indexName: index?.name, path, firstChromosome, isGrch38: isGrch38(chromosomes) }
+  return { id, name: fasta.name, fastaURL: fasta, indexURL, indexName: index?.name, path, firstChromosome, isGrch38: isGrch38(chromosomes) }
 }

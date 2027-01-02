@@ -1,4 +1,5 @@
 import { FileButton, FileName, TrackHeight } from './FileControls.jsx'
+import { indexExtensions } from './samtools.js'
 
 function Index({ alignment, isBuilding, disabled, onChoose, onRemove }) {
   if (alignment.index) return <FileName name={alignment.index.name} disabled={disabled} onRemove={onRemove} />
@@ -9,7 +10,7 @@ function Index({ alignment, isBuilding, disabled, onChoose, onRemove }) {
         className="link"
         label={`Choose the index of ${alignment.file.name}`}
         text="choose index"
-        accept=".bai,.csi,.crai"
+        accept={indexExtensions(alignment.file).join()}
         disabled={disabled}
         onChoose={([file]) => onChoose(file)}
       />
