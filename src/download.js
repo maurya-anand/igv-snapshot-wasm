@@ -1,6 +1,7 @@
-import { Zip, ZipPassThrough, strToU8 } from 'fflate'
+import { Zip, ZipDeflate, strToU8 } from 'fflate'
 
 const MAX_NAME_LENGTH = 100
+const SIZE_FOLLOWS_DATA = 4
 
 export function download(blob, name) {
   const link = document.createElement('a')
@@ -24,7 +25,8 @@ export async function zipImages(images, failures) {
     parts.push(new Blob([chunk]))
   })
   const add = (name, bytes) => {
-    const entry = new ZipPassThrough(name)
+    const entry = new ZipDeflate(name)
+    entry.flag = SIZE_FOLLOWS_DATA
     zip.add(entry)
     entry.push(bytes, true)
   }

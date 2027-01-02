@@ -19,6 +19,7 @@ import { buildTrackIndex, isGeneAnnotation, needsTrackIndex } from './trackIndex
 import { HG38, chromosomeAt, chromosomeLength, isReady, visibleLocus } from './viewer.js'
 
 const TYPED = 'typed'
+const NOTICE_TIME = 5000
 const NO_GENOME = 'There is no genome. Add a FASTA file, or use hg38.'
 const NO_POSITIONS = { source: '', positions: [] }
 
@@ -52,6 +53,7 @@ export default function App() {
   const session = useRef(0)
   const hasOwnData = useRef(false)
   const isCanceled = useRef(false)
+  const noticeTimer = useRef()
   const genomeRequest = useRef(0)
   const [timesCleared, setTimesCleared] = useState(0)
   const [bams, setBams] = useState([])
@@ -77,6 +79,8 @@ export default function App() {
   const [scope, setScope] = useState('all')
   const [failures, setFailures] = useState({})
   const [status, setStatus] = useState('')
+  const [notice, setNotice] = useState('')
+  const [isDrawing, setIsDrawing] = useState(false)
   const [error, setError] = useState('')
   const [warnings, setWarnings] = useState([])
   const [tooWide, setTooWide] = useState(false)
@@ -119,7 +123,7 @@ export default function App() {
   useEffect(() => {
     if (problem || saving) return
     let superseded = false
-    const showing = setTimeout(() => setStatus('Drawing…'), 300)
+    const showing = setTimeout(() => setIsDrawing(true), 300)
     showSnapshot({
       container: view.current,
       bams,
@@ -148,7 +152,7 @@ export default function App() {
       if (!superseded) setFailures(all => ({ ...all, [current]: reason.message }))
     }).finally(() => {
       clearTimeout(showing)
-      if (!superseded) setStatus('')
+      if (!superseded) setIsDrawing(false)
     })
     return () => {
       superseded = true
@@ -514,9 +518,15 @@ export default function App() {
     return { x: left, y: bottom + 4 }
   }
 
+  function announce(text) {
+    clearTimeout(noticeTimer.current)
+    setNotice(text)
+    noticeTimer.current = setTimeout(() => setNotice(''), NOTICE_TIME)
+  }
+
   async function saveOne(format) {
     setSaving(true)
-    await load('Saving the image…', async () => {
+    await load('', async () => {
       const { position: drawn, blobs: [image] } = await saveSnapshot(requestFor(current, position), [format])
       download(image, imageName(drawn, image))
     })
@@ -527,6 +537,7 @@ export default function App() {
     setSaving(true)
     setSavingAll(true)
     isCanceled.current = false
+    setNotice('')
     const images = []
     const failed = []
     await load('Saving…', async () => {
@@ -550,6 +561,7 @@ export default function App() {
       if (!images.length) throw new Error('No image could be made. The reasons are shown in the list of intervals.')
       download(await zipImages(images, failed), 'igv_snapshots.zip')
       if (failed.length) setError(`${positions.length - failed.length} of ${positions.length} intervals were saved completely. The reasons for the others are in failed_intervals.txt.`)
+      else announce(`Saved ${positions.length} ${positions.length === 1 ? 'interval' : 'intervals'}`)
     })
     setSaving(false)
     setSavingAll(false)
@@ -564,6 +576,8 @@ export default function App() {
     || Object.values(changes).some(isCustomized)
   const canReset = scope === 'all' ? changesForAll : isCustomized(change)
   const isChanged = key => (scope === 'all' ? defaults[key] !== DEFAULTS[key] : key in (change?.settings ?? {}))
+  const busy = status || (isDrawing && !problem && !saving && 'Drawing…')
+  const viewClass = ['view', currentProblem && 'blank', (busy || saving) && 'busy', busy && !saving && 'faded'].filter(Boolean).join(' ')
   const messages = [error, currentProblem, ...(currentProblem ? [] : warnings)].filter(Boolean)
 
   return (
@@ -633,19 +647,26 @@ export default function App() {
           <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
           <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
           <NavigationBar disabled={saving} canFindGenes={Boolean(reference?.isGrch38)} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
-          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={event => setSaveMenu(placeBelow(event))}>Save this image</button>
-          {savingAll && <button onClick={cancelSaving}>Cancel</button>}
+          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={event => setSaveMenu(placeBelow(event))}>
+            {saving && !savingAll ? <><i className="spinner" />Saving image…</> : 'Save this image'}
+          </button>
           <button className="main" disabled={!bams.length || !positions.length || !reference || saving || preparing.length > 0} onClick={saveAll}>
             {positions.length > 1 ? `Save all ${positions.length} as ZIP` : 'Save all as ZIP'}
           </button>
-          <span className="status" role="status">{status}</span>
         </header>
         {messages.map(message => <p key={message} className="message" role="alert">{message}</p>)}
         {!bams.length && reference && <p className="start">Add a BAM or CRAM file to see reads. Your files stay on this computer.</p>}
         {bams.length > 0 && tooWide && !currentProblem && (
           <p className="start">The region is too wide to draw the reads. Zoom in with +, or drag across the ruler.</p>
         )}
-        <div ref={view} className={failures[current] ? 'view blank' : 'view'} hidden={Boolean(problem)} />
+        <div className="tracks-area">
+          <div ref={view} className={viewClass} />
+          <div className="busy-label" hidden={!busy && !notice}>
+            {busy && <i className="spinner" />}
+            <span className="status" role="status">{busy || notice}</span>
+            {savingAll && <button onClick={cancelSaving}>Cancel</button>}
+          </div>
+        </div>
         {exampleMenu && <ExampleMenu menu={exampleMenu} onLoad={loadExample} onClose={() => setExampleMenu(null)} />}
         {saveMenu && <SaveMenu menu={saveMenu} onSave={saveOne} onClose={() => setSaveMenu(null)} />}
         {menu?.onGenes && <GeneMenu menu={menu} settings={settings} onChange={changeSetting} onClose={() => setMenu(null)} />}

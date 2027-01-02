@@ -3,6 +3,9 @@ import { composeImage, nameMargin, pixelWidth } from './image.js'
 import { formatLocus, locusWidth } from './locus.js'
 import { changedTrackOptions, choicesOf, groupLabel, junctionSettings, trackSettings } from './settings.js'
 
+const hiddenSpinners = new CSSStyleSheet()
+hiddenSpinners.replaceSync(':host(.busy) .igv-loading-spinner-container { display: none !important; }')
+
 const NO_RULER = { track: { height: 0 }, setTrackHeight() {} }
 const BROWSER_SETTINGS = ['showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram', 'showCytobandNames', 'showCenterGuide']
 const TOUCH_MARGIN = 14
@@ -213,6 +216,8 @@ async function openBrowser(container, reference, settings) {
   })
   ignoreSoftMasking(browser.genome)
   Object.defineProperty(browser, 'rulerTrackView', { get: () => browser?.getRulerTrackView() ?? NO_RULER })
+  const styles = container.shadowRoot.adoptedStyleSheets
+  if (!styles.includes(hiddenSpinners)) styles.push(hiddenSpinners)
   keepPopupsOnScreen(container)
   heightChanges.observe(browser.columnContainer)
   browserKey = key

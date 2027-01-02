@@ -260,7 +260,7 @@ aside input[type="color"] {
 
 aside button,
 aside .button,
-main header button {
+main :is(header, .busy-label) button {
   flex-shrink: 0;
   height: 30px;
   padding: 0 12px;
@@ -287,13 +287,13 @@ aside .button {
 
 aside button:hover,
 aside .button:hover,
-main header button:hover {
+main :is(header, .busy-label) button:hover {
   background: var(--gray-100);
 }
 
 aside button:disabled,
 aside .button:has(:disabled),
-main header button:disabled {
+main :is(header, .busy-label) button:disabled {
   color: var(--gray-400);
   background: #fff;
   cursor: default;
@@ -305,7 +305,7 @@ aside textarea:focus-visible,
 aside button:focus-visible,
 aside .button:has(:focus-visible),
 aside .link:has(:focus-visible),
-main header button:focus-visible {
+main :is(header, .busy-label) button:focus-visible {
   border-color: var(--accent-primary);
   outline: 0;
   box-shadow: 0 0 0 0.2rem rgba(66, 139, 202, 0.2);
@@ -569,15 +569,70 @@ main header {
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.status {
+.tracks-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.busy-label {
   position: absolute;
-  top: 100%;
-  right: 14px;
-  z-index: 2;
-  padding: 2px 8px;
-  color: var(--text-secondary);
+  top: 35%;
+  left: 50%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 18px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
   background: #fff;
-  font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.busy-label[hidden] {
+  display: none;
+}
+
+.busy-label button {
+  pointer-events: auto;
+}
+
+.spinner {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border: 2px solid rgba(128, 128, 128, 0.5);
+  border-top-color: #fff;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 1s ease-in-out infinite;
+}
+
+.busy-label .spinner {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border-width: 4px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    display: none;
+  }
 }
 
 .navigation {
@@ -764,6 +819,10 @@ main header {
 
 .view.blank {
   visibility: hidden;
+}
+
+.view.faded {
+  opacity: 0.6;
 }
 
 @media (max-width: 1250px) {

@@ -4,7 +4,7 @@ function Index({ alignment, isBuilding, disabled, onChoose, onRemove }) {
   if (alignment.index) return <FileName name={alignment.index.name} disabled={disabled} onRemove={onRemove} />
   return (
     <div className="file-name">
-      <span role="status">{isBuilding ? 'building the index…' : 'index built here'}</span>
+      <span role="status">{isBuilding ? <><i className="spinner" />building the index…</> : 'index built here'}</span>
       <FileButton
         className="link"
         label={`Choose the index of ${alignment.file.name}`}
@@ -65,7 +65,7 @@ export default function FilesPanel({ reference, refSeq, openingGenome, alignment
           {openingGenome && (
             <div>
               <FileName name={openingGenome} disabled={disabled} onRemove={onCancelGenome} />
-              <div className="file-name"><span role="status">opening…</span></div>
+              <div className="file-name"><span role="status"><i className="spinner" />opening…</span></div>
             </div>
           )}
           {reference?.isGrch38 && <RefSeq {...refSeq} disabled={disabled} onShow={onShowRefSeq} />}
@@ -99,7 +99,7 @@ export default function FilesPanel({ reference, refSeq, openingGenome, alignment
               {preparing.map(({ id, file, build, step }) => (
                 <li key={id}>
                   <FileName name={file.name} disabled={disabled} onRemove={() => build.abort()} />
-                  <div className="file-name"><span role="status">{step || 'starting'}…</span></div>
+                  <div className="file-name"><span role="status"><i className="spinner" />{step || 'starting'}…</span></div>
                 </li>
               ))}
             </ul>
