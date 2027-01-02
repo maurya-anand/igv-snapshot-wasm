@@ -51,6 +51,7 @@ export default function App() {
   const wanted = useRef(new Set())
   const nextTrackId = useRef(0)
   const session = useRef(0)
+  const running = useRef([])
   const hasOwnData = useRef(false)
   const isCanceled = useRef(false)
   const noticeTimer = useRef()
@@ -298,6 +299,8 @@ export default function App() {
   }
 
   async function load(message, task) {
+    const entry = { message }
+    running.current = [...running.current, entry]
     setError('')
     setStatus(message)
     try {
@@ -305,7 +308,8 @@ export default function App() {
     } catch (reason) {
       setError(reason.message)
     } finally {
-      setStatus('')
+      running.current = running.current.filter(other => other !== entry)
+      setStatus(running.current.at(-1)?.message ?? '')
     }
   }
 
@@ -435,6 +439,7 @@ export default function App() {
   }
 
   async function openGenome(fasta, index) {
+    session.current++
     const id = ++genomeRequest.current
     const isCurrent = () => id === genomeRequest.current
     setOpeningGenome(fasta.name)
