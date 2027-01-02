@@ -56,6 +56,12 @@ function builtIndex(file, isWanted) {
   return builtIndexes.get(file)
 }
 
+async function isCutOff(path) {
+  const cli = await startTools()
+  const { stderr } = await cli.exec('samtools', ['quickcheck', path])
+  return stderr.includes('missing EOF block')
+}
+
 async function openBam(alignment, index) {
   const { file } = alignment
   const format = extensionOf(file)
@@ -69,7 +75,7 @@ async function openBam(alignment, index) {
     line.match(/\tSN:([^\t]+)/)[1],
     Number(line.match(/\tLN:(\d+)/)[1]),
   ]))
-  return { id, alignment, file, path, name: file.name, isCram: format === 'cram', contigs }
+  return { id, alignment, file, path, name: file.name, isCram: format === 'cram', isCutOff: await isCutOff(path), contigs }
 }
 
 export const isAlignment = file => /\.(bam|cram)$/i.test(file.name)

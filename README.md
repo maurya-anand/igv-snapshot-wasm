@@ -40,7 +40,7 @@ The snapshots can be customized before exporting. Select "All images" to apply a
 - drag the tracks into a different order
 - rename the tracks, and set the width of the saved image in millimeters to fit a journal column
 
-The caption under each saved image lists the reads that were filtered out, with the samtools options in brackets, and anything else that is hidden in the picture. By default, unmapped reads, reads that failed quality checks and duplicates are left out (`-F 1540`), as in IGV. Turn off "Show caption in saved images" under "Page elements" to save the images without it.
+The caption under each saved image lists the reads that were filtered out, with the samtools options in brackets, and anything else that is hidden in the picture. By default, unmapped reads, reads that failed quality checks and duplicates are left out (`-F 1540`), as in IGV. Turn off "Show caption in saved images" under "Page elements" to save the images without it. Warnings, such as reads aligned to a different reference, are always printed.
 
 > [!NOTE]
 > As in IGV, the coverage track shows a position in color only if at least 20% of its bases, weighted by quality, differ from the reference. The value can be changed under "Colors".

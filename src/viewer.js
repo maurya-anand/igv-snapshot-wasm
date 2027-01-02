@@ -600,7 +600,6 @@ export async function draw(request) {
     return {
       chromosomeLength: chromosome.bpLength,
       trackProblems,
-      downsampled: tracks.map(track => Boolean(track.trackView.viewports[0].cachedFeatures?.downsampledIntervals?.length)),
     }
   } finally {
     drawing = false
@@ -655,6 +654,12 @@ export function visibleReads(track) {
 }
 
 export const alignmentTracks = () => tracks
+
+export function isDownsampled(track) {
+  const { start, end } = visibleLocus()
+  return (track.trackView.viewports[0].cachedFeatures?.downsampledIntervals ?? [])
+    .some(interval => interval.start < end && interval.end >= start)
+}
 
 export function highestCoverage(track) {
   const { start, end } = visibleLocus()

@@ -139,6 +139,7 @@ export default function App() {
       order,
       handleOrder: setOrder,
       handleMove: moved => handleMove(moved),
+      handleWarning: warning => { if (!superseded) setWarnings(all => [...all, warning]) },
     }).then(result => {
       if (superseded || !result) return
       setWarnings(result.warnings)
@@ -556,6 +557,7 @@ export default function App() {
     setNotice('')
     const images = []
     const failed = []
+    let warned = 0
     await load('Saving…', async () => {
       for (const [i, item] of positions.entries()) {
         if (isCanceled.current) break
@@ -564,8 +566,9 @@ export default function App() {
         const known = positionProblem(item, bams)
         try {
           if (known) throw new Error(known)
-          const { position: drawn, blobs, problem: incomplete } = await saveSnapshot(requestFor(i, item), ['png', 'svg', 'pdf'])
+          const { position: drawn, blobs, problem: incomplete, hasWarnings } = await saveSnapshot(requestFor(i, item), ['png', 'svg', 'pdf'])
           images.push({ position: drawn, blobs })
+          if (hasWarnings) warned++
           if (incomplete) failed.push({ position: item, reason: incomplete })
         } catch (reason) {
           failed.push({ position: item, reason: reason.message })
@@ -579,7 +582,7 @@ export default function App() {
       if (isCanceled.current) return
       download(zip, 'igv_snapshots.zip')
       if (failed.length) setError(`${positions.length - failed.length} of ${positions.length} intervals were saved completely. The reasons for the others are in failed_intervals.txt.`)
-      else announce(`Saved ${positions.length} ${positions.length === 1 ? 'interval' : 'intervals'}`)
+      else announce(`Saved ${positions.length} ${positions.length === 1 ? 'interval' : 'intervals'}${warned ? `, ${warned} with warnings on the image` : ''}`)
     })
     setSaving(false)
     setSavingAll(false)

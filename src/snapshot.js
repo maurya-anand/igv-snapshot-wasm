@@ -5,7 +5,7 @@ import { choicesOf, onlyReadSettings, shownModification } from './settings.js'
 import { countJunctions } from './junctions.js'
 import { contigName, countReads, cutReads, splicedReads } from './samtools.js'
 import { pdfBlob, pngBlob, svgBlob } from './image.js'
-import { addGenes, alignmentTracks, draw, fitTracks, highestCoverage, loadedTrackTypes, makeImage, nameTracks, needsGenes, placeTracks, readWindow, showLocus, styleExtraTracks, styleGenes, unreadableTracks, visibleLocus, visibleReads } from './viewer.js'
+import { addGenes, alignmentTracks, draw, fitTracks, highestCoverage, isDownsampled, loadedTrackTypes, makeImage, nameTracks, needsGenes, placeTracks, readWindow, showLocus, styleExtraTracks, styleGenes, unreadableTracks, visibleLocus, visibleReads } from './viewer.js'
 
 let queue = Promise.resolve()
 let latest = 0
@@ -103,6 +103,14 @@ function cutOffBars({ showCoverage, max }) {
   return [`The coverage is higher than the maximum of ${max}. The bars are cut off there, so a heterozygous variant can look like a single base.`]
 }
 
+function leftOutReads({ bams, names, settings }) {
+  if (!settings.showAlignments) return []
+  const sampled = bams.filter((_, i) => isDownsampled(alignmentTracks()[i])).map(bam => names.get(bam.file) || bam.name)
+  return sampled.length ? [`To limit the depth, igv.js left out randomly chosen reads of ${sampled.join(', ')}.`] : []
+}
+
+const cutOffFiles = bams => bams.filter(bam => bam.isCutOff).map(({ name }) => `The end of ${name} is missing, so reads may be missing here. The file was probably not copied or downloaded completely.`)
+
 function pastEnd({ view }, { chr, end, exact }, { chromosomeLength }) {
   if (view || !exact || !(end > chromosomeLength)) return []
   return [`${chr} ends at ${chromosomeLength.toLocaleString('en')}, so the last ${(end - chromosomeLength).toLocaleString('en')} bp of this interval are past its end.`]
@@ -110,9 +118,9 @@ function pastEnd({ view }, { chr, end, exact }, { chromosomeLength }) {
 
 async function viewWarnings(request, snapshot) {
   const { position } = snapshot
-  const warnings = [...snapshot.warnings, ...pastEnd(request, position, snapshot.result)]
+  const warnings = [...cutOffFiles(request.bams), ...snapshot.warnings, ...pastEnd(request, position, snapshot.result)]
   if (isTooWide(currentLocus(request, position), request)) return warnings
-  return [...warnings, ...await filteredOut(request), ...cutOffBars(request.settings)]
+  return [...warnings, ...await filteredOut(request), ...cutOffBars(request.settings), ...leftOutReads(request)]
 }
 
 function buildWarnings(bams, reference, position, { chromosomeLength, trackProblems }) {
@@ -160,16 +168,11 @@ function junctionNote({ showJunctions, minJunctionReads, junctionCount }) {
   ].filter(Boolean)
 }
 
-function sampledNote({ bams, names, settings }, { downsampled }) {
-  const sampled = bams.filter((_, i) => downsampled[i]).map(bam => names.get(bam.file) || bam.name)
-  return sampled.length && settings.showAlignments ? [`To limit the depth, igv.js left out randomly chosen reads of ${sampled.join(', ')}.`] : []
-}
-
-function buildCaption(request, position, { result }) {
+function buildCaption(request, position) {
   const { settings } = request
   const notes = isTooWide(currentLocus(request, position), request)
-    ? ['The region is too wide to draw the reads.']
-    : [...hiddenNote(settings), ...modificationNote(settings), ...junctionNote(settings), ...sampledNote(request, result)]
+    ? []
+    : [...hiddenNote(settings), ...modificationNote(settings), ...junctionNote(settings)]
   return [
     describeFilters(settings),
     ...(position.movedFrom ? [`Moved from the BED region ${position.movedFrom}.`] : []),
@@ -183,10 +186,12 @@ function enqueue(task) {
   return result
 }
 
+const missingGenes = ({ settings }) => `${choicesOf('geneTranscripts')[settings.geneTranscripts]} could not be loaded from UCSC.`
+
 function addGenesLater(request, id) {
   if (!needsGenes(request)) return
   downloadGenes(request.settings.geneTranscripts)
-    .then(file => enqueue(() => { if (id === latest) return addGenes(request, file) }), () => {})
+    .then(file => enqueue(() => { if (id === latest) return addGenes(request, file) }), () => request.handleWarning(missingGenes(request)))
 }
 
 export const requestedLocus = request => currentLocus(request, withEnd(request.position, request.bams))
@@ -213,13 +218,17 @@ export function saveSnapshot(request, formats) {
     if (genes) await addGenes(request, genes)
     const warnings = await viewWarnings(request, snapshot)
     const position = drawnPosition(request, snapshot.position)
-    const missing = needsGenes(request) ? [`${choicesOf('geneTranscripts')[request.settings.geneTranscripts]} could not be loaded from UCSC.`] : []
-    const caption = request.settings.showCaption ? [...buildCaption(request, position, snapshot), ...warnings, ...missing] : []
-    const image = await makeImage(request, position.name, caption)
+    const messages = [
+      ...(isTooWide(currentLocus(request, snapshot.position), request) ? ['The region is too wide to draw the reads.'] : []),
+      ...warnings,
+      ...(needsGenes(request) ? [missingGenes(request)] : []),
+    ]
+    const caption = request.settings.showCaption ? buildCaption(request, position) : []
+    const image = await makeImage(request, position.name, [...caption, ...messages])
     const results = await Promise.allSettled(formats.map(format => FORMATS[format](image)))
     const blobs = results.filter(({ status }) => status === 'fulfilled').map(({ value }) => value)
     const problem = results.find(({ status }) => status === 'rejected')?.reason
     if (!blobs.length) throw problem
-    return { position, blobs, problem: problem?.message }
+    return { position, blobs, problem: problem?.message, hasWarnings: messages.length > 0 }
   })
 }

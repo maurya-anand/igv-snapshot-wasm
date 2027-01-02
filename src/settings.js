@@ -492,7 +492,7 @@ export const SETTING_GROUPS = [
       check('showIdeogram', 'Show ideogram (hg38)', true),
       check('showCytobandNames', 'Show band names', false, { needs: NEEDS.ideogram }),
       check('showTrackLabels', 'Show track names', true),
-      check('showCaption', 'Show caption in saved images', true),
+      check('showCaption', 'Show caption in saved images', true, { note: 'Warnings are always printed' }),
       number('imageWidth', 'Width of saved images (mm)', '', { min: 60, resettable: true, placeholder: 'as on screen', note: 'Nature: 89 for one column, 183 for two' }),
       check('showCursorLine', 'Show line under the mouse', true),
       number('window', 'Position window (bp)', 200, { min: 20, needs: NEEDS.typedPosition }),
