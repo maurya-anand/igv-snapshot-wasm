@@ -114,10 +114,8 @@ aside h2 {
 }
 
 .file-list {
-  max-height: 150px;
   margin: 6px 0 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
 }
 
@@ -138,6 +136,23 @@ aside h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+aside .file-name input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin-left: -5px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: none;
+  font: 12px var(--font-mono);
+  text-overflow: ellipsis;
+}
+
+aside .file-name input[type="text"]:not(:disabled):is(:hover, :focus) {
+  border-color: var(--border-default);
+  background: #fff;
 }
 
 aside .file-name button {
@@ -168,8 +183,9 @@ aside .file-name .link {
 }
 
 .heights {
+  display: flex;
+  justify-content: space-between;
   margin: 6px 30px 0 0;
-  text-align: right;
 }
 
 .shortcuts {
@@ -369,9 +385,7 @@ li .failed {
 
 .settings {
   display: flex;
-  flex: 1 0 290px;
   flex-direction: column;
-  min-height: 0;
 }
 
 .settings > header {
@@ -395,12 +409,9 @@ li .failed {
 }
 
 .setting-groups {
-  flex: 1;
   min-width: 0;
-  min-height: 0;
   margin: 0 -14px -12px;
   padding: 0 14px;
-  overflow-y: auto;
   border: 0;
 }
 
@@ -416,7 +427,8 @@ li .failed {
   color: var(--gray-400);
 }
 
-.unused small {
+.check small,
+.row small {
   display: block;
   color: var(--text-secondary);
   font-size: 11px;
@@ -561,8 +573,10 @@ main header {
   position: absolute;
   top: 100%;
   right: 14px;
-  padding-top: 2px;
+  z-index: 2;
+  padding: 2px 8px;
   color: var(--text-secondary);
+  background: #fff;
   font-size: 13px;
 }
 
@@ -692,6 +706,10 @@ main header {
   background: none;
   text-align: left;
   cursor: pointer;
+}
+
+.popup-menu button .hint {
+  display: block;
 }
 
 .popup-menu summary {

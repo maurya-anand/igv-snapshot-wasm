@@ -70,6 +70,10 @@ const ARC_TYPES = {
   partialInView: 'height by score, one end in view',
 }
 
+const JUNCTION_COUNTS = { totalReadCount: 'all reads', uniqueReadCount: 'uniquely mapped reads' }
+
+const JUNCTION_HEIGHTS = { random: 'staggered', distance: 'by length', thickness: 'by number of reads' }
+
 const SEGMENT_ROW_MODES = { EXPANDED: 'expanded', SQUISHED: 'squished', FILL: 'fill the track' }
 
 const GENE_ROW_MODES = {
@@ -87,26 +91,29 @@ const color = (key, label, value, more) => ({ key, label, value, type: 'color', 
 const isBaseModification = ({ colorBy }) => colorBy.startsWith('basemod')
 
 const NEEDS = {
-  typedPosition: { test: (_, isSinglePosition) => isSinglePosition, reason: 'For a single position typed in the box' },
-  reads: { test: s => s.showAlignments, reason: 'Turn on "Show alignment track"' },
-  coverage: { test: s => s.showCoverage, reason: 'Turn on "Show coverage track"' },
-  genes: { test: s => s.showGenes, reason: 'Turn on "Show gene annotation"' },
-  ideogram: { test: s => s.showIdeogram, reason: 'Turn on "Show ideogram"' },
-  insertions: { test: s => s.showInsertions, reason: 'Turn on "Show insertions"' },
-  insertionLabels: { test: s => s.showInsertions && s.showInsertionText, reason: 'Turn on "Label insertions"' },
-  deletionLabels: { test: s => s.showDeletionText, reason: 'Turn on "Label deletions"' },
-  pairs: { test: s => s.viewAsPairs, reason: 'Turn on "View as pairs"' },
-  plainColor: { test: s => s.colorBy !== 'strand' && !isBaseModification(s), reason: 'Not used when coloring by read strand or base modification' },
-  strandColor: { test: s => ['strand', 'firstOfPairStrand'].includes(s.colorBy), reason: 'Color by read strand or first-of-pair strand' },
-  modificationColor: { test: isBaseModification, reason: 'Color by base modification' },
-  orientationColor: { test: s => ['pairOrientation', 'unexpectedPair'].includes(s.colorBy), reason: 'Color by pair orientation' },
-  orientation: { test: s => ['pairOrientation', 'unexpectedPair'].includes(s.colorBy) || s.groupBy === 'pairOrientation', reason: 'Color or group by pair orientation' },
-  variantColor: { test: s => ['', 'none'].includes(s.variantColorBy), reason: 'Clear "Color by INFO field"' },
-  alleleFrequency: { test: s => s.variantColorBy === 'AF' || (!s.variantColorBy && s.variantColor === '#000096'), reason: 'Color by INFO field AF' },
-  genotypes: { test: s => s.variantGenotypes, reason: 'Turn on "Show genotypes"' },
-  featureColor: { test: s => !s.featureColorBy, reason: 'Clear "Color by attribute"' },
-  signalColor: { test: s => !['heatmap', 'dynseq'].includes(s.graphType), reason: 'Not used for a heatmap or scaled bases' },
-  insertSizeColor: { test: s => ['tlen', 'unexpectedPair'].includes(s.colorBy), reason: 'Color by insert size' },
+  typedPosition: { test: (_, isSinglePosition) => isSinglePosition, reason: 'type a single position in the box above the tracks' },
+  reads: { test: s => s.showAlignments, reason: 'turn on "Show alignment track"' },
+  coverage: { test: s => s.showCoverage, reason: 'turn on "Show coverage track"' },
+  junctions: { test: s => s.showJunctions, reason: 'turn on "Show splice junction track"' },
+  genes: { test: s => s.showGenes, reason: 'turn on "Show gene annotation"' },
+  caption: { test: s => s.showCaption, reason: 'turn on "Show caption in saved images"' },
+  ideogram: { test: s => s.showIdeogram, reason: 'turn on "Show ideogram (hg38)"' },
+  sorting: { test: s => s.sort, reason: 'choose an order in "Sort alignments by"' },
+  insertions: { test: s => s.showInsertions, reason: 'turn on "Show insertions"' },
+  insertionLabels: { test: s => s.showInsertions && s.showInsertionText, reason: 'turn on "Show insertions" and "Label insertions"' },
+  deletionLabels: { test: s => s.showDeletionText, reason: 'turn on "Label deletions"' },
+  pairs: { test: s => s.viewAsPairs, reason: 'turn on "View as pairs"' },
+  plainColor: { test: s => s.colorBy !== 'strand' && !isBaseModification(s), reason: 'set "Color alignments by" to anything but read strand or base modification' },
+  strandColor: { test: s => ['strand', 'firstOfPairStrand'].includes(s.colorBy), reason: 'set "Color alignments by" to read strand or first-of-pair strand' },
+  modificationColor: { test: isBaseModification, reason: 'set "Color alignments by" to base modification' },
+  orientationColor: { test: s => ['pairOrientation', 'unexpectedPair'].includes(s.colorBy), reason: 'set "Color alignments by" to pair orientation, or orientation and insert size' },
+  orientation: { test: s => ['pairOrientation', 'unexpectedPair'].includes(s.colorBy) || s.groupBy === 'pairOrientation', reason: 'color or group the alignments by pair orientation' },
+  variantColor: { test: s => ['', 'none'].includes(s.variantColorBy), reason: 'clear "Color by INFO field"' },
+  alleleFrequency: { test: s => s.variantColorBy === 'AF' || (!s.variantColorBy && s.variantColor === '#000096'), reason: 'set "Color by INFO field" to AF' },
+  genotypes: { test: s => s.variantGenotypes, reason: 'turn on "Show genotypes"' },
+  featureColor: { test: s => !s.featureColorBy, reason: 'clear "Color by attribute"' },
+  signalColor: { test: s => !['heatmap', 'dynseq'].includes(s.graphType), reason: 'set "Graph type" to bar, line or points' },
+  insertSizeColor: { test: s => ['tlen', 'unexpectedPair'].includes(s.colorBy), reason: 'set "Color alignments by" to insert size, or orientation and insert size' },
 }
 
 export const SETTING_GROUPS = [
@@ -122,7 +129,7 @@ export const SETTING_GROUPS = [
       text('groupTag', 'Group tag', 'RG', { visible: s => s.groupBy === 'tag' }),
       choice('sort', 'Sort alignments by', '', SORT_ORDERS),
       text('sortTag', 'Sort tag', 'HP', { visible: s => s.sort === 'TAG' }),
-      check('reverseSort', 'Reverse sorting', false),
+      check('reverseSort', 'Reverse sorting', false, { needs: NEEDS.sorting }),
       choice('colorBy', 'Color alignments by', 'unexpectedPair', COLOR_MODES, { resettable: true }),
       text('colorTag', 'Color tag', 'HP', { visible: s => s.colorBy === 'tag' }),
       choice('tagColorPallete', 'Tag colors', 'Set1', PALETTES, { visible: s => s.colorBy === 'tag' }),
@@ -137,11 +144,12 @@ export const SETTING_GROUPS = [
     level: 'basic',
     tab: 'Alignments',
     settings: [
-      number('mapq', 'Mapping quality threshold', 0, { min: 0 }),
+      number('mapq', 'Mapping quality threshold', 0, { min: 0, max: 255, step: 1 }),
       check('hideDuplicates', 'Filter duplicate reads', true),
       check('showCenterGuide', 'Show center line', false),
       check('showAlignments', 'Show alignment track', true),
       check('showCoverage', 'Show coverage track', true),
+      check('showJunctions', 'Show splice junction track', false),
     ],
   },
   {
@@ -228,8 +236,8 @@ export const SETTING_GROUPS = [
     settings: [
       check('showSoftClips', 'Show soft-clipped bases', false),
       check('showInsertions', 'Show insertions', true),
-      check('showInsertionText', 'Label insertions', false, { needs: NEEDS.insertions }),
-      check('showDeletionText', 'Label deletions', false),
+      check('showInsertionText', 'Label insertions', false, { needs: NEEDS.insertions, note: 'Drawn when rows are 12 px or taller' }),
+      check('showDeletionText', 'Label deletions', false, { note: 'Drawn when rows are 12 px or taller' }),
     ],
   },
   {
@@ -244,11 +252,22 @@ export const SETTING_GROUPS = [
   },
   {
     level: 'advanced',
+    tab: 'Splice junctions',
+    needs: NEEDS.junctions,
+    settings: [
+      number('minJunctionReads', 'Minimum reads per junction', 1, { min: 1 }),
+      choice('junctionCount', 'Count', 'totalReadCount', JUNCTION_COUNTS),
+      choice('junctionArcs', 'Arc height', 'random', JUNCTION_HEIGHTS),
+      number('junctionColorThreshold', 'Blue above (reads)', 5, { min: 0 }),
+    ],
+  },
+  {
+    level: 'advanced',
     tab: 'Base modifications',
     needs: NEEDS.reads,
     settings: [
-      text('modification', 'Modification code', '', { placeholder: 'all, or m, h, a', needs: NEEDS.modificationColor }),
-      number('baseModificationThreshold', 'Base modification threshold', 0, { min: 0, needs: NEEDS.modificationColor }),
+      text('modification', 'Modification code', '', { placeholder: 'all', note: 'm, h or a to show only one kind', needs: NEEDS.modificationColor }),
+      number('baseModificationThreshold', 'Base modification threshold', 0, { min: 0, max: 1, note: 'Likelihood from 0 to 1', needs: NEEDS.modificationColor }),
     ],
   },
   {
@@ -266,6 +285,7 @@ export const SETTING_GROUPS = [
     settings: [
       number('readsHeight', 'Read track (px)', '', { min: 10, resettable: true, placeholder: 'auto' }),
       number('coverageTrackHeight', 'Coverage (px)', 50, { min: 10, resettable: true, needs: NEEDS.coverage }),
+      number('junctionHeight', 'Splice junctions (px)', 100, { min: 10, resettable: true, needs: NEEDS.junctions }),
     ],
   },
   {
@@ -396,7 +416,7 @@ export const SETTING_GROUPS = [
     settings: [
       color('color', 'Reads', '#b9b9b9', { needs: [NEEDS.reads, NEEDS.plainColor] }),
       color('coverageColor', 'Coverage', '#969696', { needs: NEEDS.coverage }),
-      number('alleleFreqThreshold', 'Coverage allele-fraction threshold', 0.2, { min: 0, needs: NEEDS.coverage }),
+      number('alleleFreqThreshold', 'Coverage allele-fraction threshold', 0.2, { min: 0, max: 1, needs: NEEDS.coverage }),
       color('posStrandColor', 'Reads, forward strand', '#e69696', { needs: [NEEDS.reads, NEEDS.strandColor] }),
       color('negStrandColor', 'Reads, reverse strand', '#9696e6', { needs: [NEEDS.reads, NEEDS.strandColor] }),
       color('baseModPosStrandColor', 'Base mod., forward', '#c3c3c3', { needs: [NEEDS.reads, NEEDS.modificationColor] }),
@@ -421,7 +441,7 @@ export const SETTING_GROUPS = [
     settings: [
       check('geneStrandColors', 'Color genes by strand', false, { needs: NEEDS.genes }),
       color('geneColor', 'Genes', '#000096', { needs: NEEDS.genes }),
-      color('geneReverseColor', 'Genes, reverse strand', '#960000', { visible: s => s.geneStrandColors }),
+      color('geneReverseColor', 'Genes, reverse strand', '#960000', { needs: NEEDS.genes, visible: s => s.geneStrandColors }),
     ],
   },
   {
@@ -473,6 +493,9 @@ export const SETTING_GROUPS = [
       check('showIdeogram', 'Show ideogram (hg38)', true),
       check('showCytobandNames', 'Show band names', false, { needs: NEEDS.ideogram }),
       check('showTrackLabels', 'Show track names', true),
+      check('showCaption', 'Show caption in saved images', true),
+      check('showAlleleCounts', 'Add allele counts of SNVs to the caption', true, { needs: NEEDS.caption, note: 'For the SNVs of a loaded VCF file' }),
+      number('imageWidth', 'Width of saved images (mm)', '', { min: 60, resettable: true, placeholder: 'as on screen', note: 'Nature: 89 for one column, 183 for two' }),
       check('showCursorLine', 'Show line under the mouse', true),
       number('window', 'Position window (bp)', 200, { min: 20, needs: NEEDS.typedPosition }),
     ],
@@ -488,7 +511,7 @@ const allSettings = SETTING_GROUPS.flatMap(group => group.settings)
 
 const TRACK_GROUPS = SETTING_GROUPS.filter(({ trackTypes }) => trackTypes)
 const TRACK_SETTINGS = TRACK_GROUPS.flatMap(({ settings }) => settings.map(({ key }) => key))
-const NOT_ABOUT_READS = new Set(['readsHeight', ...TRACK_SETTINGS])
+const NOT_ABOUT_READS = new Set(['readsHeight', 'showCaption', 'showAlleleCounts', 'imageWidth', ...TRACK_SETTINGS])
 
 export const onlyReadSettings = settings => Object.fromEntries(Object.entries(settings).filter(([key]) => !NOT_ABOUT_READS.has(key)))
 
@@ -499,6 +522,12 @@ export function changedTrackOptions(type, settings) {
     .map(({ key, option }) => [option, settings[key]]))
 }
 
+export function valueName(key, value) {
+  const { type, choices } = allSettings.find(setting => setting.key === key)
+  if (type === 'checkbox') return value ? 'on' : 'off'
+  return choices?.[value] ?? (value === '' ? 'empty' : String(value))
+}
+
 export const choicesOf = key => allSettings.find(setting => setting.key === key).choices
 
 export const DEFAULTS = Object.fromEntries(allSettings.map(({ key, value }) => [key, value]))
@@ -507,33 +536,10 @@ const HANDLED_BY_APP = new Set([
   'window', 'visibilityWindow', 'displayMode', 'mapq', 'hideDuplicates', 'hideFailed', 'hideSecondary', 'hideSupplementary',
   'readGroup', 'samtoolsOptions', 'sort', 'sortTag', 'reverseSort', 'colorBy', 'colorTag', 'groupBy', 'groupTag',
   'highlight', 'showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram',
-  'showCenterGuide', 'showCursorLine', 'showCytobandNames',
+  'showCenterGuide', 'showCursorLine', 'showCaption', 'showCytobandNames',
+  'showJunctions', 'minJunctionReads', 'junctionCount', 'junctionArcs', 'junctionColorThreshold', 'junctionHeight',
   'modification', 'sameCoverageScale', ...NOT_ABOUT_READS,
 ])
-
-const UNMAPPED = 4
-const SECONDARY = 256
-const FAILED_QC = 512
-const DUPLICATE = 1024
-const SUPPLEMENTARY = 2048
-
-function splitOptions(options) {
-  return [...options.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(match => match[1] ?? match[2] ?? match[3])
-}
-
-export function samtoolsFilters(settings) {
-  const excluded = UNMAPPED
-    + (settings.hideSecondary ? SECONDARY : 0)
-    + (settings.hideFailed ? FAILED_QC : 0)
-    + (settings.hideDuplicates ? DUPLICATE : 0)
-    + (settings.hideSupplementary ? SUPPLEMENTARY : 0)
-  return [
-    '-F', String(excluded),
-    ...(settings.mapq ? ['-q', String(settings.mapq)] : []),
-    ...(settings.readGroup ? ['-e', `[RG]=="${settings.readGroup}"`] : []),
-    ...splitOptions(settings.samtoolsOptions),
-  ]
-}
 
 function tagOr(mode, tag) {
   if (mode === 'tag') return tag ? `tag:${tag}` : undefined
@@ -548,8 +554,12 @@ export function settingChange(key, value, settings) {
   return { [key]: value }
 }
 
-function colorMode({ colorBy, colorTag, modification }) {
-  if (isBaseModification({ colorBy }) && modification) return `${colorBy}:${modification}`
+export const shownModification = ({ colorBy, modification }) => (isBaseModification({ colorBy }) && !/^all$/i.test(modification) ? modification : '')
+
+function colorMode(settings) {
+  const { colorBy, colorTag } = settings
+  const modification = shownModification(settings)
+  if (modification) return `${colorBy}:${modification}`
   return tagOr(colorBy, colorTag) ?? 'none'
 }
 
@@ -558,6 +568,27 @@ function groupMode(settings, { chr, sortPos }) {
   if (viewAsPairs && splitsPairs(settings)) return
   if (['base', 'insertion'].includes(groupBy)) return `${groupBy}:${chr}:${sortPos}`
   return tagOr(groupBy, groupTag)
+}
+
+export function groupLabel({ groupBy, groupTag }, group) {
+  const tag = { phase: 'HP', tag: groupTag }[groupBy]
+  if (tag) return group ? `${tag} ${group}` : `no ${tag}`
+  if (group && groupBy === 'base') return group === 'GAP' ? 'gap' : `base ${group}`
+  if (group && ['strand', 'firstOfPairStrand'].includes(groupBy)) return `${group} strand`
+  return group
+}
+
+export function junctionSettings({ minJunctionReads, junctionCount, junctionArcs, junctionColorThreshold, junctionHeight }) {
+  const counted = junctionCount === 'totalReadCount' ? 'numReads' : 'numUniqueReads'
+  return {
+    [junctionCount === 'totalReadCount' ? 'minTotalReads' : 'minUniquelyMappedReads']: minJunctionReads,
+    labelWith: junctionCount,
+    thicknessBasedOn: counted,
+    colorBy: counted,
+    bounceHeightBasedOn: junctionArcs,
+    colorByNumReadsThreshold: junctionColorThreshold,
+    height: junctionHeight,
+  }
 }
 
 export function trackSettings(settings, position) {

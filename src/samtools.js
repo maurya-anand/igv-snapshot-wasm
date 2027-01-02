@@ -21,6 +21,7 @@ function startTools() {
 async function runIn(cli, tool, args) {
   const { stdout, stderr } = await cli.exec(tool, args)
   const errors = stderr.split('\n').filter(line => /^\[E::|^(samtools|view|faidx)\b.*:|^Error|^Failed/i.test(line))
+  if (errors.some(line => /BGZF|truncated|inflate/i.test(line))) throw new Error('The reads could not be read. The file is damaged, or the index belongs to another file.')
   if (errors.length) throw new Error(errors.join(' '))
   return stdout
 }
@@ -109,6 +110,8 @@ export async function cutReads(bam, reference, chr, start, end, filters) {
   await run('samtools', ['view', '-b', ...referenceOption(bam, reference), ...filters, '-o', output, bam.path, `{${contigName(bam, chr)}}:${start}-${end}`])
   return new File([await cli.downloadBlob(output)], output)
 }
+
+export const splicedReads = bam => run('samtools', ['view', '-e', 'cigar=~"N"', '--keep-tag', 'NH', `cut_${bam.id}.bam`])
 
 export async function countReads(bam, reference, chr, start, end, filters) {
   return Number(await run('samtools', ['view', '-c', ...referenceOption(bam, reference), ...filters, bam.path, `{${contigName(bam, chr)}}:${start}-${end}`]))

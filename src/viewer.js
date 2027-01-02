@@ -1,5 +1,8 @@
 import igv from 'igv'
-import { changedTrackOptions, choicesOf, trackSettings } from './settings.js'
+import { alleleFrequencyColors, copyNumberColors, genotypeColors, junctionColors, readColors, tagColors } from './colorKey.js'
+import { composeImage, nameMargin, pixelWidth } from './image.js'
+import { formatLocus, locusWidth } from './locus.js'
+import { changedTrackOptions, choicesOf, groupLabel, junctionSettings, trackSettings } from './settings.js'
 
 const NO_RULER = { track: { height: 0 }, setTrackHeight() {} }
 const BROWSER_SETTINGS = ['showTrackLabels', 'showRuler', 'showSequence', 'showIdeogram', 'showCytobandNames', 'showCenterGuide']
@@ -7,20 +10,22 @@ const TOUCH_MARGIN = 14
 const SEQUENCE = 'sequence'
 const GENE_TRACK = 'genes'
 const readsTrack = id => `reads-${id}`
+const junctionTrack = id => `junctions-${id}`
 const extraTrack = id => `extra-${id}`
 const MIN_TRACK_HEIGHT = 100
+const MIN_COVERAGE_HEIGHT = 20
 const MIN_GENE_HEIGHT = 45
 const MAX_GENE_HEIGHT = 300
 const TRACK_GAP = 5
-const MAX_IMAGE_PIXELS = 32000
-const CAPTION_MARGIN = 12
-const CAPTION_LINE = 18
 const MIN_ROW_HEIGHT = 2
 const MAX_ROW_HEIGHT = 24
+const LABELED_ROW_HEIGHT = 12
+const NAMED_SAMPLE_HEIGHT = 10
 
 let browser
 let browserKey
 let tracks = []
+let junctionTracks = []
 let viewElement
 let fitted
 let isExporting = false
@@ -37,6 +42,7 @@ let onArrange = () => {}
 let dragged
 const locusListeners = new Set()
 const extraTracks = new Map()
+const tagColorTables = new Map()
 
 export const HG38 = {
   id: 'hg38',
@@ -169,12 +175,24 @@ function closeBrowser() {
   popupObserver.disconnect()
 }
 
+function ignoreSoftMasking(genome) {
+  const find = genome.getSequenceInterval.bind(genome)
+  genome.getSequenceInterval = (...place) => {
+    const interval = find(...place)
+    return interval && {
+      hasSequence: (start, end) => interval.hasSequence(start, end),
+      getSequence: (start, end) => interval.getSequence(start, end)?.toUpperCase(),
+    }
+  }
+}
+
 async function openBrowser(container, reference, settings) {
   const key = JSON.stringify([reference.id, ...BROWSER_SETTINGS.map(name => settings[name])])
   if (key === browserKey) return
   if (browser) closeBrowser()
   browser = browserKey = undefined
   tracks = []
+  junctionTracks = []
   genes = undefined
   extraTracks.clear()
   container.replaceChildren()
@@ -194,6 +212,7 @@ async function openBrowser(container, reference, settings) {
     showGearColumn: false,
     reference: { ...reference, cytobandURL: showIdeogram ? HG38_CYTOBANDS : undefined },
   })
+  ignoreSoftMasking(browser.genome)
   Object.defineProperty(browser, 'rulerTrackView', { get: () => browser?.getRulerTrackView() ?? NO_RULER })
   keepPopupsOnScreen(container)
   heightChanges.observe(browser.columnContainer)
@@ -231,6 +250,20 @@ function keepSorted(track) {
   }
 }
 
+function shareTagColors({ alignmentTrack, trackView }, { colorBy, colorTag, tagColorPallete }) {
+  if (colorBy !== 'tag') return
+  const key = `${colorTag} ${tagColorPallete}`
+  Object.defineProperty(alignmentTrack, 'colorTable', {
+    get: () => tagColorTables.get(key),
+    set(table) {
+      table.getColor(1)
+      table.getColor(2)
+      tagColorTables.set(key, table)
+    },
+  })
+  trackView.repaintViews()
+}
+
 function measureReads(track, largestRow) {
   const { alignmentTrack, trackView } = track
   const container = trackView.viewports[0].cachedFeatures
@@ -251,12 +284,12 @@ function measureReads(track, largestRow) {
   return { rows, spacing, needed: Math.ceil(spacing + rows * (largestRow ?? rowHeight)) }
 }
 
-function shareHeight(needs, available) {
+function shareHeight(needs, available, smallest) {
   const heights = []
   const smallestFirst = needs.map((_, i) => i).sort((a, b) => needs[a] - needs[b])
   smallestFirst.forEach((i, done) => {
     const share = Math.floor(available / (needs.length - done))
-    heights[i] = Math.max(MIN_TRACK_HEIGHT, Math.min(needs[i], share))
+    heights[i] = Math.max(smallest, Math.min(needs[i], share))
     available -= heights[i]
   })
   return heights
@@ -275,13 +308,18 @@ export function fitTracks(request = fitted) {
   const awaitedGenes = wantsGenes(request) && !genes ? geneHeight + TRACK_GAP : 0
   const free = Math.floor(viewElement.clientHeight - top - otherTracks - awaitedGenes)
   const automatic = measured.filter((_, i) => !wanted[i])
-  const shared = shareHeight(automatic.map(({ needed }) => needed), free - wanted.reduce((sum, height) => sum + Number(height), 0))
+  const left = free - wanted.reduce((sum, height) => sum + Number(height), 0)
+  const shared = shareHeight(automatic.map(({ needed }) => needed), left, settings.showAlignments ? MIN_TRACK_HEIGHT : MIN_COVERAGE_HEIGHT)
   const heights = measured.map((track, i) => wanted[i] || shared[automatic.indexOf(track)])
   tracks.forEach((track, i) => {
     const { rows, spacing } = measured[i]
     const reads = track.alignmentTrack
     const rowHeight = fitsRows && rows ? Math.min(MAX_ROW_HEIGHT, Math.max(MIN_ROW_HEIGHT, (heights[i] - spacing) / rows)) : reads.alignmentRowHeight
-    if (track.height === heights[i] && reads.alignmentRowHeight === rowHeight) return
+    const drawnHeight = reads.displayMode === 'SQUISHED' ? reads.squishedRowHeight : rowHeight
+    const hidesLabels = drawnHeight < LABELED_ROW_HEIGHT && (reads.showDeletionText || reads.showInsertionText)
+    reads.showDeletionText = settings.showDeletionText && drawnHeight >= LABELED_ROW_HEIGHT
+    reads.showInsertionText = settings.showInsertionText && drawnHeight >= LABELED_ROW_HEIGHT
+    if (track.height === heights[i] && reads.alignmentRowHeight === rowHeight && !hidesLabels) return
     reads.alignmentRowHeight = rowHeight
     track.trackView.setTrackHeight(heights[i], true)
     track.trackView.checkContentHeight()
@@ -308,9 +346,22 @@ function rankTracks(ids) {
   if (views.some(({ track }, i) => i && track.order < views[i - 1].track.order)) browser.reorderTracks()
 }
 
-export function placeTracks({ bams, extras, order, handleOrder }) {
+export function nameTracks({ bams, names }) {
+  const rename = (track, file, fileName) => {
+    const name = names.get(file) || fileName
+    if (track && track.name !== name) track.name = name
+  }
+  for (const { id, file, name } of bams) {
+    rename(tracks.find(track => track.id === readsTrack(id)), file, name)
+    const junctions = junctionTracks.find(track => track.id === junctionTrack(id))
+    if (junctions) junctions.name = `${names.get(file) || name} junctions`
+  }
+  for (const [{ file, name }, { track }] of extraTracks) rename(track, file, name ?? file.name)
+}
+
+export function placeTracks({ bams, extras, settings, order, handleOrder }) {
   onArrange = handleOrder
-  const ids = [SEQUENCE, ...bams.map(({ id }) => readsTrack(id)), ...extras.map(({ id }) => extraTrack(id)), GENE_TRACK]
+  const ids = [SEQUENCE, ...bams.flatMap(({ id }) => (settings.showJunctions ? [junctionTrack(id), readsTrack(id)] : [readsTrack(id)])), ...extras.map(({ id }) => extraTrack(id)), GENE_TRACK]
   rankTracks(arrange(ids, order))
 }
 
@@ -377,7 +428,7 @@ function prepareFeatures(track) {
 async function sortSamples(track, settings, { chr, start, end, wholeGenome }) {
   if (track.type !== 'variant' || !track.sampleKeys) return
   track.sampleKeys = [...(track.header.sampleNameMap?.keys() ?? [])]
-  if (settings.variantSort && !wholeGenome) await track.sortSamplesByGenotype({ chr, start: start - 1, end, direction: 1 })
+  if (settings.variantSort && track.sampleKeys.length && !wholeGenome) await track.sortSamplesByGenotype({ chr, start: start - 1, end, direction: 1 })
   track.trackView.repaintViews()
 }
 
@@ -427,6 +478,8 @@ async function showWholeInterval(position) {
     await track.trackView.updateViews()
   }
 }
+
+export const unreadableTracks = () => [...extraTracks].filter(([, { problem }]) => problem).map(([extra, { problem }]) => ({ extra, problem }))
 
 export const loadedTrackTypes = () => [...extraTracks.values()].flatMap(({ track }) => track?.type ?? [])
 
@@ -492,14 +545,27 @@ export async function draw(request) {
   try {
     await openBrowser(container, reference, settings)
     const lastHeights = new Map(tracks.map(({ id, height }) => [id, height]))
-    tracks.forEach(track => browser.removeTrack(track))
+    for (const track of [...tracks, ...junctionTracks]) browser.removeTrack(track)
     tracks = []
+    junctionTracks = []
     placeTracks(request)
     const chromosome = await browser.genome.loadChromosome(position.chr)
     if (!chromosome) throw new Error(`${position.chr} is not in ${reference.name}.`)
     if (position.start > chromosome.bpLength) throw new Error(`Past the end of ${position.chr} in ${reference.name}.`)
     await browser.search(locus ? `${locus.chr}:${locus.start}-${locus.end}` : position.chr)
-    for (const { id, name, file } of samples) {
+    for (const { id, name, file, junctions } of samples) {
+      if (junctions) {
+        junctionTracks.push(await browser.loadTrack({
+          ...junctionSettings(settings),
+          id: junctionTrack(id),
+          order: ranks.get(junctionTrack(id)),
+          type: 'junctions',
+          name: `${name} junctions`,
+          features: junctions,
+          searchable: false,
+          visibilityWindow: readWindow(settings, position),
+        }))
+      }
       const track = await browser.loadTrack({
         ...trackSettings(settings, position),
         id: readsTrack(id),
@@ -517,6 +583,7 @@ export async function draw(request) {
       tracks.push(track)
       if (!position.wholeGenome) sortReads(track, settings, position)
       keepSorted(track)
+      shareTagColors(track, settings)
     }
     const trackProblems = await showExtraTracks(request, position)
     browser.doShowCenterLine = settings.showCenterGuide && !position.wholeGenome
@@ -534,8 +601,7 @@ export async function draw(request) {
   }
 }
 
-export function growTracks() {
-  isExporting = true
+function growTracks() {
   const cutOff = movableViews()
     .map(view => ({ view, height: view.track.height, needed: tracks.includes(view.track) ? measureReads(view.track).needed : view.maxViewportContentHeight() }))
     .filter(({ view, height, needed }) => view.track.id !== SEQUENCE && needed > height)
@@ -548,8 +614,15 @@ export function growTracks() {
       view.setTrackHeight(height, true)
       view.checkContentHeight()
     })
-    isExporting = false
   }
+}
+
+async function resizeColumns(width) {
+  const locus = visibleLocus()
+  browser.columnContainer.style.width = width
+  drawing = true
+  await browser.boundWindowResizeHandler()
+  await showLocus(locus)
 }
 
 function centerLines(columns) {
@@ -560,68 +633,122 @@ function centerLines(columns) {
   return (width > 1 ? [left, left + width] : [left]).map(x => x - area.left)
 }
 
-function layOut(caption) {
-  const { width, height } = browser.columnContainer.getBoundingClientRect()
-  return {
-    width,
-    tracksHeight: height,
-    height: height + caption.length * CAPTION_LINE + 2 * CAPTION_MARGIN,
-    lines: caption.map((text, i) => ({ text, y: height + CAPTION_MARGIN + (i + 1) * CAPTION_LINE - 5 })),
-  }
+function sampleNames(track, top, bottom) {
+  const hasRows = track.type === 'seg' || (track.type === 'variant' && track.showGenotypes)
+  if (!hasRows || !(track.sampleHeight >= NAMED_SAMPLE_HEIGHT)) return []
+  return (track.sampleKeys ?? [])
+    .map((text, i) => ({ text, center: top + (track.sampleYOffset ?? 0) + (i + 0.5) * track.sampleHeight, isSample: true }))
+    .filter(({ center }) => center < bottom)
 }
 
-export function exportSvg(caption) {
-  const { width, height, tracksHeight, lines } = layOut(caption)
-  const picture = new DOMParser().parseFromString(browser.toSVG(), 'image/svg+xml')
-  const svg = picture.documentElement
-  const add = (name, attributes, text = '', place = 'append') => {
-    const element = picture.createElementNS('http://www.w3.org/2000/svg', name)
-    Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value))
-    element.textContent = text
-    svg[place](element)
-  }
-  svg.setAttribute('width', width)
-  svg.setAttribute('height', height)
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
-  add('rect', { width, height, fill: '#ffffff' }, '', 'prepend')
-  for (const x of centerLines(browser.columnContainer)) {
-    add('line', { x1: x, x2: x, y1: 0, y2: tracksHeight, stroke: '#7f7f7f', 'stroke-dasharray': '3 3' })
-  }
-  for (const { text, y } of lines) {
-    add('text', { x: CAPTION_MARGIN, y, fill: '#1a1a1a', 'font-family': 'Nunito Sans, sans-serif', 'font-size': 13 }, text)
-  }
-  return new Blob([new XMLSerializer().serializeToString(picture)], { type: 'image/svg+xml' })
+export function visibleReads(track) {
+  const { start, end } = visibleLocus()
+  return (track.trackView.viewports[0].cachedFeatures?.allAlignments() ?? [])
+    .flatMap(read => (read.firstAlignment ? [read.firstAlignment, read.secondAlignment].filter(Boolean) : [read]))
+    .filter(read => read.start < end && read.start + read.lengthOnRef >= start)
 }
 
-export async function exportPng(caption) {
-  const { width, height, tracksHeight, lines } = layOut(caption)
-  const scale = Math.min(2, MAX_IMAGE_PIXELS / height)
-  const url = URL.createObjectURL(new Blob([browser.toSVG()], { type: 'image/svg+xml' }))
+export function alleleCounts(track) {
+  const { start, end } = visibleLocus()
+  const { coverageMap } = track.trackView.viewports[0].cachedFeatures ?? {}
+  const variants = [...extraTracks.values()]
+    .filter(({ track: extra }) => extra?.type === 'variant')
+    .flatMap(({ track: extra }) => extra.trackView.viewports[0].cachedFeatures ?? [])
+    .filter(variant => variant.start + 1 >= start && variant.start < end && /^[ACGT] [ACGT](,[ACGT])*$/i.test(`${variant.referenceBases} ${variant.alternateBases}`))
+  const changes = new Map(variants.map(variant => [`${variant.chr}:${variant.start + 1} ${variant.referenceBases}>${variant.alternateBases}`, variant.start]))
+  return [...changes].sort(([, a], [, b]) => a - b).map(([change, at]) => {
+    const counts = coverageMap?.coverage[at - coverageMap.bpStart]
+    const bases = [...'ACGTN'].map(base => [base, (counts?.[`pos${base}`] ?? 0) + (counts?.[`neg${base}`] ?? 0)])
+    const seen = [...bases, ['deletion', counts?.del ?? 0]].filter(([, count]) => count)
+    return `${change}: ${seen.map(([base, count]) => `${base} ${count}`).join(', ') || 'no alignments'}.`
+  })
+}
+
+export const alignmentTracks = () => tracks
+
+export function highestCoverage(track) {
+  const { start, end } = visibleLocus()
+  return track.trackView.viewports[0].cachedFeatures?.coverageMap?.getMax(start - 1, end) ?? 0
+}
+
+function colorsOfTrack(track, settings) {
+  if (junctionTracks.includes(track)) return junctionColors(settings)
+  if (track.type === 'variant') return [...alleleFrequencyColors(track), ...(track.showGenotypes && track.sampleKeys?.length ? genotypeColors(track) : [])]
+  if (!tracks.includes(track) || !settings.showAlignments) return []
+  return settings.colorBy === 'tag' ? tagColors(settings.colorTag, track.alignmentTrack.colorTable) : readColors(settings, track.alignmentTrack, visibleReads(track))
+}
+
+const colorKey = ({ settings }) => browser.trackViews
+  .filter(({ track }) => track.type !== 'ideogram')
+  .map(({ track }, i) => ({ track: i, colors: colorsOfTrack(track, settings), scale: track.type === 'seg' ? copyNumberColors(track) : [] }))
+  .filter(({ colors, scale }) => colors.length || scale.length)
+
+function trackNames({ settings }) {
+  const top = browser.columnContainer.getBoundingClientRect().top
+  return movableViews().filter(({ track }) => track.id !== SEQUENCE).flatMap(({ track, viewports }) => {
+    const area = viewports[0].viewportElement.getBoundingClientRect()
+    const start = area.top - top
+    const name = settings.showTrackLabels ? [{ text: track.name, center: start + area.height / 2 }] : []
+    const samples = sampleNames(track, start, start + area.height)
+    if (samples.length && track.type === 'seg') return samples
+    if (samples.length && name.length) name[0].center = start + track.sampleYOffset / 2
+    if (!tracks.includes(track)) return [...name, ...samples]
+    const readsTop = track.showCoverage ? track.coverageTrackHeight : 0
+    if (name.length) name[0].center = start + Math.min(area.height, readsTop || MIN_TRACK_HEIGHT / 2) / 2
+    if (!settings.groupBy || !track.showAlignments) return name
+    const readGroups = [...viewports[0].cachedFeatures?.packedGroups ?? []]
+    if (!readGroups.some(([group]) => group)) return name
+    const groups = readGroups.map(([group, { pixelTop, pixelBottom }]) => ({
+      text: groupLabel(settings, String(group)),
+      center: start + readsTop + (pixelTop + Math.min(pixelBottom, area.height - readsTop)) / 2,
+    }))
+    return [...name, ...groups.filter(({ text, center }) => text && center < start + area.height)]
+  })
+}
+
+function drawTracks() {
+  const showsLabels = browser.doShowTrackLabels
+  browser.doShowTrackLabels = false
   try {
-    const image = new Image()
-    image.src = url
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = width * scale
-    canvas.height = height * scale
-    const context = canvas.getContext('2d')
-    context.scale(scale, scale)
-    context.fillStyle = '#ffffff'
-    context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(image, 0, 0)
-    context.strokeStyle = '#7f7f7f'
-    context.setLineDash([3, 3])
-    for (const x of centerLines(browser.columnContainer)) {
-      context.beginPath()
-      context.moveTo(x, 0)
-      context.lineTo(x, tracksHeight)
-      context.stroke()
-    }
-    context.fillStyle = '#1a1a1a'
-    context.font = '13px "Nunito Sans Variable", sans-serif'
-    lines.forEach(({ text, y }) => context.fillText(text, CAPTION_MARGIN, y, width - 2 * CAPTION_MARGIN))
-    return await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    return browser.toSVG()
   } finally {
-    URL.revokeObjectURL(url)
+    browser.doShowTrackLabels = showsLabels
   }
+}
+
+export async function makeImage(request, caption) {
+  const { imageWidth } = request.settings
+  isExporting = true
+  try {
+    if (imageWidth) await resizeColumns(`${pixelWidth(imageWidth) - nameMargin(trackNames(request))}px`)
+    const restoreHeights = growTracks()
+    try {
+      return pictureOf(request, caption)
+    } finally {
+      restoreHeights()
+    }
+  } finally {
+    if (imageWidth) await resizeColumns('')
+    isExporting = false
+  }
+}
+
+function pictureOf(request, caption) {
+  const columns = browser.columnContainer.getBoundingClientRect()
+  const data = firstViewport().viewportElement.getBoundingClientRect()
+  const locus = visibleLocus()
+  const image = {
+    tracks: drawTracks(),
+    width: columns.width,
+    height: columns.height,
+    dataLeft: data.left - columns.left,
+    dataWidth: data.width,
+    title: `${formatLocus(locus)} (${locusWidth(locus).toLocaleString('en')} bp), ${request.reference.name}`,
+    names: trackNames(request),
+    centerLines: centerLines(browser.columnContainer),
+    caption,
+    key: caption.length ? colorKey(request) : [],
+    millimeters: request.settings.imageWidth,
+  }
+  return composeImage(image)
 }

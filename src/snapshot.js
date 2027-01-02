@@ -1,8 +1,11 @@
 import { downloadGenes } from './genes.js'
 import { atLeastMinWidth } from './locus.js'
-import { choicesOf, onlyReadSettings, samtoolsFilters } from './settings.js'
-import { contigName, countReads, cutReads } from './samtools.js'
-import { addGenes, draw, exportPng, exportSvg, fitTracks, growTracks, loadedTrackTypes, needsGenes, placeTracks, readWindow, showLocus, styleExtraTracks, styleGenes } from './viewer.js'
+import { describeFilters, samtoolsFilters } from './filters.js'
+import { choicesOf, onlyReadSettings, shownModification } from './settings.js'
+import { countJunctions } from './junctions.js'
+import { contigName, countReads, cutReads, splicedReads } from './samtools.js'
+import { pdfBlob, pngBlob, svgBlob } from './image.js'
+import { addGenes, alignmentTracks, alleleCounts, draw, fitTracks, highestCoverage, loadedTrackTypes, makeImage, nameTracks, needsGenes, placeTracks, readWindow, showLocus, styleExtraTracks, styleGenes, unreadableTracks, visibleLocus, visibleReads } from './viewer.js'
 
 let queue = Promise.resolve()
 let latest = 0
@@ -51,6 +54,7 @@ async function render(request) {
     shown.moved = view
     placeTracks(request)
     await styleExtraTracks(request, position)
+    nameTracks(request)
     styleGenes(request)
     fitTracks(request)
     return shown
@@ -62,7 +66,9 @@ async function render(request) {
   const samples = []
   for (const bam of bams) {
     const chr = position.wholeGenome ? Object.keys(bam.contigs)[0] : position.chr
-    samples.push({ id: bam.id, name: bam.name, file: await cutReads(bam, reference, chr, cut.start, cut.end, filters) })
+    const file = await cutReads(bam, reference, chr, cut.start, cut.end, filters)
+    const junctions = settings.showJunctions && !tooWide ? countJunctions(await splicedReads(bam), chr) : undefined
+    samples.push({ id: bam.id, name: bam.name, file, junctions })
   }
   const result = await draw({
     ...request,
@@ -74,10 +80,32 @@ async function render(request) {
       request.handleMove(moved)
     },
   })
+  nameTracks(request)
   styleGenes(request)
   fitTracks(request)
   shown = { key, cut, moved: view, warnings: buildWarnings(bams, reference, position, result), position, filters, result }
   return shown
+}
+
+async function filteredOut({ bams, reference }) {
+  const { chr, start, end } = visibleLocus()
+  const empty = alignmentTracks().map(track => !visibleReads(track).length)
+  const warnings = []
+  for (const bam of bams.filter((_, i) => empty[i])) {
+    const all = await countReads(bam, reference, chr, start, end, ['-F', '4'])
+    if (all) warnings.push(`The read filters hide all ${all.toLocaleString('en')} alignments of ${bam.name} here.`)
+  }
+  return warnings
+}
+
+function cutOffBars({ showCoverage, max }) {
+  if (!showCoverage || max === '' || alignmentTracks().every(track => highestCoverage(track) <= max)) return []
+  return [`The coverage is higher than the maximum of ${max}. The bars are cut off there, so a heterozygous variant can look like a single base.`]
+}
+
+async function viewWarnings(request, { warnings, position }) {
+  if (isTooWide(currentLocus(request, position), request)) return warnings
+  return [...warnings, ...await filteredOut(request), ...cutOffBars(request.settings)]
 }
 
 function buildWarnings(bams, reference, position, { chromosomeLength, trackProblems }) {
@@ -89,17 +117,60 @@ function buildWarnings(bams, reference, position, { chromosomeLength, trackProbl
   return [...lengths, ...trackProblems]
 }
 
-function buildCaption(request, { position, filters, result: { downsampled } }, counts) {
-  const { bams, reference } = request
-  const tooWide = isTooWide(currentLocus(request, position), request)
-  const place = position.start === position.end ? 'position' : 'region'
+function drawnPosition({ view }, position) {
+  if (!view) return position
+  const { chr, start, end } = visibleLocus()
+  if (start === position.start && end === position.end) return position
+  const label = `${chr}:${start}-${end}`
+  if (!position.row) return { ...position, chr, start, end, label }
+  const row = [chr, start - 1, end, position.name, 'moved'].filter(Boolean).join(' ')
+  return { ...position, chr, start, end, label, row, name: undefined, movedFrom: [position.label, position.name].filter(Boolean).join(' ') }
+}
+
+function junctionNote({ showJunctions, minJunctionReads, junctionCount }) {
+  if (!showJunctions) return []
+  const counted = junctionCount === 'uniqueReadCount' ? 'uniquely mapped alignments' : 'alignments'
+  const hidden = minJunctionReads > 1 ? ` Junctions with fewer than ${minJunctionReads} are not shown.` : ''
+  return [`Splice junctions: number of ${counted} that span them.${hidden}`]
+}
+
+function coverageNote({ showCoverage, alleleFreqThreshold }) {
+  return showCoverage ? [`Coverage bars are colored where at least ${Number((alleleFreqThreshold * 100).toFixed(1))}% of the bases, weighted by quality, differ from the reference.`] : []
+}
+
+function modificationNote(settings) {
+  const { colorBy, baseModificationThreshold } = settings
+  const only = shownModification(settings)
   return [
-    [position.label, position.name].filter(Boolean).join(' ') + `, ${reference.name}. samtools filters: ${filters.join(' ')}`,
+    only ? `Only base modifications with the code ${only} are shown.` : '',
+    colorBy.startsWith('basemod') && baseModificationThreshold ? `Base modifications with a likelihood below ${baseModificationThreshold} are not shown.` : '',
+  ].filter(Boolean)
+}
+
+function hiddenNote({ showAlignments, showMismatches, showInsertions, hideSmallIndels, indelSizeThreshold }) {
+  if (!showAlignments) return []
+  return [
+    showMismatches ? '' : 'Mismatched bases are not shown.',
+    showInsertions ? '' : 'Insertions are not shown.',
+    showInsertions && hideSmallIndels ? `Insertions of ${indelSizeThreshold} bp or less are not shown.` : '',
+  ].filter(Boolean)
+}
+
+function buildCaption(request, position, { result: { downsampled } }, counts) {
+  const { bams, reference, names, settings } = request
+  const tooWide = isTooWide(currentLocus(request, position), request)
+  const region = position.start === position.end ? `${position.chr}:${position.start}` : `${position.chr}:${position.start}-${position.end}`
+  return [
+    `${[position.label, position.name].filter(Boolean).join(' ')}, ${reference.name}.${position.movedFrom ? ` Moved from the BED region ${position.movedFrom}.` : ''}`,
+    describeFilters(settings),
     ...bams.map((bam, i) => [
-      `${bam.name}: ${counts[i].toLocaleString('en')} ${counts[i] === 1 ? 'read overlaps' : 'reads overlap'} the ${place}.`,
+      `${names.get(bam.file) || bam.name}: ${counts[i].toLocaleString('en')} ${counts[i] === 1 ? 'alignment overlaps' : 'alignments overlap'} ${region}.`,
       tooWide ? 'The region is too wide to draw the reads.' : '',
-      downsampled[i] ? 'igv.js left out some reads to limit depth.' : '',
+      ...(tooWide || !settings.showAlleleCounts ? [] : alleleCounts(alignmentTracks()[i])),
+      downsampled[i] && settings.showAlignments ? 'igv.js left out some reads, chosen at random, to limit depth.' : '',
     ].filter(Boolean).join(' ')),
+    ...(tooWide ? [] : [...hiddenNote(settings), ...coverageNote(settings), ...modificationNote(settings), ...junctionNote(settings)]),
+    'The two reads of a pair count as two alignments.',
   ]
 }
 
@@ -121,13 +192,15 @@ export function showSnapshot(request) {
   const id = ++latest
   return enqueue(async () => {
     if (id !== latest) return
-    const { position, warnings } = await render(request)
+    const snapshot = await render(request)
+    const { position } = snapshot
+    const warnings = await viewWarnings(request, snapshot)
     addGenesLater(request, id)
-    return { warnings, trackTypes: loadedTrackTypes(), tooWide: isTooWide(currentLocus(request, position), request) }
+    return { warnings, unreadable: unreadableTracks(), trackTypes: loadedTrackTypes(), tooWide: isTooWide(currentLocus(request, position), request) }
   })
 }
 
-const EXPORTS = { png: exportPng, svg: exportSvg }
+const FORMATS = { png: pngBlob, svg: svgBlob, pdf: pdfBlob }
 
 export function saveSnapshot(request, formats) {
   latest++
@@ -135,18 +208,18 @@ export function saveSnapshot(request, formats) {
     const snapshot = await render(request)
     const genes = needsGenes(request) ? await downloadGenes(request.settings.geneTranscripts).catch(() => undefined) : undefined
     if (genes) await addGenes(request, genes)
-    const { position, filters, warnings } = snapshot
+    const { filters } = snapshot
+    const warnings = await viewWarnings(request, snapshot)
+    const position = drawnPosition(request, snapshot.position)
     const counts = []
     for (const bam of request.bams) counts.push(await countReads(bam, request.reference, position.chr, position.start, position.end, filters))
     const missing = needsGenes(request) ? [`${choicesOf('geneTranscripts')[request.settings.geneTranscripts]} could not be loaded from UCSC.`] : []
-    const restoreHeights = growTracks()
-    try {
-      const caption = [...buildCaption(request, snapshot, counts), ...warnings, ...missing]
-      const images = []
-      for (const format of formats) images.push(await EXPORTS[format](caption))
-      return images
-    } finally {
-      restoreHeights()
-    }
+    const caption = request.settings.showCaption ? [...buildCaption(request, position, snapshot, counts), ...warnings, ...missing] : []
+    const image = await makeImage(request, caption)
+    const results = await Promise.allSettled(formats.map(format => FORMATS[format](image)))
+    const blobs = results.filter(({ status }) => status === 'fulfilled').map(({ value }) => value)
+    const problem = results.find(({ status }) => status === 'rejected')?.reason
+    if (!blobs.length) throw problem
+    return { position, blobs, problem: problem?.message }
   })
 }

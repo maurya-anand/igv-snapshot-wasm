@@ -12,7 +12,8 @@ export default function TypedField({ setting, value, disabled, onChange }) {
     if (typed === null) return
     if (setting.type !== 'number') return onChange(typed.trim())
     if (typed === '') return setting.value === '' ? onChange('') : undefined
-    onChange(Math.max(setting.min ?? -Infinity, Number(typed)))
+    const inRange = Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, Number(typed)))
+    onChange(setting.step === 1 ? Math.round(inRange) : inRange)
   }
 
   function type(typed) {
@@ -28,7 +29,8 @@ export default function TypedField({ setting, value, disabled, onChange }) {
       title={setting.description}
       type={setting.type}
       min={setting.min}
-      step="any"
+      max={setting.max}
+      step={setting.step ?? 'any'}
       placeholder={setting.placeholder}
       value={draft ?? value}
       disabled={disabled}
