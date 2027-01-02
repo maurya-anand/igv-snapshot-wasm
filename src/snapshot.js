@@ -5,7 +5,7 @@ import { choicesOf, onlyReadSettings, shownModification } from './settings.js'
 import { countJunctions } from './junctions.js'
 import { contigName, countReads, cutReads, splicedReads } from './samtools.js'
 import { pdfBlob, pngBlob, svgBlob } from './image.js'
-import { addGenes, alignmentTracks, alleleCounts, draw, fitTracks, highestCoverage, loadedTrackTypes, makeImage, nameTracks, needsGenes, placeTracks, readWindow, showLocus, styleExtraTracks, styleGenes, unreadableTracks, visibleLocus, visibleReads } from './viewer.js'
+import { addGenes, alignmentTracks, draw, fitTracks, highestCoverage, loadedTrackTypes, makeImage, nameTracks, needsGenes, placeTracks, readWindow, showLocus, styleExtraTracks, styleGenes, unreadableTracks, visibleLocus, visibleReads } from './viewer.js'
 
 let queue = Promise.resolve()
 let latest = 0
@@ -83,7 +83,7 @@ async function render(request) {
   nameTracks(request)
   styleGenes(request)
   fitTracks(request)
-  shown = { key, cut, moved: view, warnings: buildWarnings(bams, reference, position, result), position, filters, result }
+  shown = { key, cut, moved: view, warnings: buildWarnings(bams, reference, position, result), position, result }
   return shown
 }
 
@@ -127,17 +127,6 @@ function drawnPosition({ view }, position) {
   return { ...position, chr, start, end, label, row, name: undefined, movedFrom: [position.label, position.name].filter(Boolean).join(' ') }
 }
 
-function junctionNote({ showJunctions, minJunctionReads, junctionCount }) {
-  if (!showJunctions) return []
-  const counted = junctionCount === 'uniqueReadCount' ? 'uniquely mapped alignments' : 'alignments'
-  const hidden = minJunctionReads > 1 ? ` Junctions with fewer than ${minJunctionReads} are not shown.` : ''
-  return [`Splice junctions: number of ${counted} that span them.${hidden}`]
-}
-
-function coverageNote({ showCoverage, alleleFreqThreshold }) {
-  return showCoverage ? [`Coverage bars are colored where at least ${Number((alleleFreqThreshold * 100).toFixed(1))}% of the bases, weighted by quality, differ from the reference.`] : []
-}
-
 function modificationNote(settings) {
   const { colorBy, baseModificationThreshold } = settings
   const only = shownModification(settings)
@@ -156,21 +145,28 @@ function hiddenNote({ showAlignments, showMismatches, showInsertions, hideSmallI
   ].filter(Boolean)
 }
 
-function buildCaption(request, position, { result: { downsampled } }, counts) {
-  const { bams, reference, names, settings } = request
-  const tooWide = isTooWide(currentLocus(request, position), request)
-  const region = position.start === position.end ? `${position.chr}:${position.start}` : `${position.chr}:${position.start}-${position.end}`
+function junctionNote({ showJunctions, minJunctionReads, junctionCount }) {
+  if (!showJunctions) return []
   return [
-    `${[position.label, position.name].filter(Boolean).join(' ')}, ${reference.name}.${position.movedFrom ? ` Moved from the BED region ${position.movedFrom}.` : ''}`,
+    junctionCount === 'uniqueReadCount' ? 'Splice junctions count only uniquely mapped reads.' : '',
+    minJunctionReads > 1 ? `Splice junctions with fewer than ${minJunctionReads} reads are not shown.` : '',
+  ].filter(Boolean)
+}
+
+function sampledNote({ bams, names, settings }, { downsampled }) {
+  const sampled = bams.filter((_, i) => downsampled[i]).map(bam => names.get(bam.file) || bam.name)
+  return sampled.length && settings.showAlignments ? [`To limit the depth, igv.js left out randomly chosen reads of ${sampled.join(', ')}.`] : []
+}
+
+function buildCaption(request, position, { result }) {
+  const { settings } = request
+  const notes = isTooWide(currentLocus(request, position), request)
+    ? ['The region is too wide to draw the reads.']
+    : [...hiddenNote(settings), ...modificationNote(settings), ...junctionNote(settings), ...sampledNote(request, result)]
+  return [
     describeFilters(settings),
-    ...bams.map((bam, i) => [
-      `${names.get(bam.file) || bam.name}: ${counts[i].toLocaleString('en')} ${counts[i] === 1 ? 'alignment overlaps' : 'alignments overlap'} ${region}.`,
-      tooWide ? 'The region is too wide to draw the reads.' : '',
-      ...(tooWide || !settings.showAlleleCounts ? [] : alleleCounts(alignmentTracks()[i])),
-      downsampled[i] && settings.showAlignments ? 'igv.js left out some reads, chosen at random, to limit depth.' : '',
-    ].filter(Boolean).join(' ')),
-    ...(tooWide ? [] : [...hiddenNote(settings), ...coverageNote(settings), ...modificationNote(settings), ...junctionNote(settings)]),
-    'The two reads of a pair count as two alignments.',
+    ...(position.movedFrom ? [`Moved from the BED region ${position.movedFrom}.`] : []),
+    ...notes,
   ]
 }
 
@@ -208,14 +204,11 @@ export function saveSnapshot(request, formats) {
     const snapshot = await render(request)
     const genes = needsGenes(request) ? await downloadGenes(request.settings.geneTranscripts).catch(() => undefined) : undefined
     if (genes) await addGenes(request, genes)
-    const { filters } = snapshot
     const warnings = await viewWarnings(request, snapshot)
     const position = drawnPosition(request, snapshot.position)
-    const counts = []
-    for (const bam of request.bams) counts.push(await countReads(bam, request.reference, position.chr, position.start, position.end, filters))
     const missing = needsGenes(request) ? [`${choicesOf('geneTranscripts')[request.settings.geneTranscripts]} could not be loaded from UCSC.`] : []
-    const caption = request.settings.showCaption ? [...buildCaption(request, position, snapshot, counts), ...warnings, ...missing] : []
-    const image = await makeImage(request, caption)
+    const caption = request.settings.showCaption ? [...buildCaption(request, position, snapshot), ...warnings, ...missing] : []
+    const image = await makeImage(request, position.name, caption)
     const results = await Promise.allSettled(formats.map(format => FORMATS[format](image)))
     const blobs = results.filter(({ status }) => status === 'fulfilled').map(({ value }) => value)
     const problem = results.find(({ status }) => status === 'rejected')?.reason

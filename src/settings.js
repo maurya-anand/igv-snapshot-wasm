@@ -96,7 +96,6 @@ const NEEDS = {
   coverage: { test: s => s.showCoverage, reason: 'turn on "Show coverage track"' },
   junctions: { test: s => s.showJunctions, reason: 'turn on "Show splice junction track"' },
   genes: { test: s => s.showGenes, reason: 'turn on "Show gene annotation"' },
-  caption: { test: s => s.showCaption, reason: 'turn on "Show caption in saved images"' },
   ideogram: { test: s => s.showIdeogram, reason: 'turn on "Show ideogram (hg38)"' },
   sorting: { test: s => s.sort, reason: 'choose an order in "Sort alignments by"' },
   insertions: { test: s => s.showInsertions, reason: 'turn on "Show insertions"' },
@@ -494,7 +493,6 @@ export const SETTING_GROUPS = [
       check('showCytobandNames', 'Show band names', false, { needs: NEEDS.ideogram }),
       check('showTrackLabels', 'Show track names', true),
       check('showCaption', 'Show caption in saved images', true),
-      check('showAlleleCounts', 'Add allele counts of SNVs to the caption', true, { needs: NEEDS.caption, note: 'For the SNVs of a loaded VCF file' }),
       number('imageWidth', 'Width of saved images (mm)', '', { min: 60, resettable: true, placeholder: 'as on screen', note: 'Nature: 89 for one column, 183 for two' }),
       check('showCursorLine', 'Show line under the mouse', true),
       number('window', 'Position window (bp)', 200, { min: 20, needs: NEEDS.typedPosition }),
@@ -511,7 +509,7 @@ const allSettings = SETTING_GROUPS.flatMap(group => group.settings)
 
 const TRACK_GROUPS = SETTING_GROUPS.filter(({ trackTypes }) => trackTypes)
 const TRACK_SETTINGS = TRACK_GROUPS.flatMap(({ settings }) => settings.map(({ key }) => key))
-const NOT_ABOUT_READS = new Set(['readsHeight', 'showCaption', 'showAlleleCounts', 'imageWidth', ...TRACK_SETTINGS])
+const NOT_ABOUT_READS = new Set(['readsHeight', 'showCaption', 'imageWidth', ...TRACK_SETTINGS])
 
 export const onlyReadSettings = settings => Object.fromEntries(Object.entries(settings).filter(([key]) => !NOT_ABOUT_READS.has(key)))
 

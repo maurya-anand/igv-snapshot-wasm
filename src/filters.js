@@ -39,6 +39,8 @@ function parseOptions(options) {
   return parsed
 }
 
+const highestMapq = (settings, options) => Math.max(settings.mapq, ...options.filter(([option]) => option === '-q').map(([, value]) => Number(value)))
+
 const excludedFlags = settings => [
   [UNMAPPED, 'unmapped', true],
   [SECONDARY, 'secondary', settings.hideSecondary],
@@ -50,7 +52,7 @@ const excludedFlags = settings => [
 export function samtoolsFilters(settings) {
   const options = parseOptions(settings.samtoolsOptions)
   const valuesOf = wanted => options.filter(([option]) => option === wanted).map(([, value]) => value)
-  const mapq = Math.max(settings.mapq, ...valuesOf('-q').map(Number))
+  const mapq = highestMapq(settings, options)
   const expressions = [...(settings.readGroup ? [`[RG]=="${settings.readGroup}"`] : []), ...valuesOf('-e')]
   return [
     '-F', String(excludedFlags(settings).reduce((sum, [flag]) => sum + flag, 0)),
@@ -61,6 +63,12 @@ export function samtoolsFilters(settings) {
 }
 
 export function describeFilters(settings) {
-  const reasons = excludedFlags(settings).map(([, reason]) => reason).join(', ')
-  return `Alignments left out: ${reasons}. Filters: samtools view ${samtoolsFilters(settings).map(word => (/[\s&|<>"()]/.test(word) ? `'${word}'` : word)).join(' ')}`
+  const mapq = highestMapq(settings, parseOptions(settings.samtoolsOptions))
+  const reasons = [
+    ...excludedFlags(settings).map(([, reason]) => reason),
+    ...(mapq ? [`mapping quality below ${mapq}`] : []),
+    ...(settings.readGroup ? [`not in read group ${settings.readGroup}`] : []),
+  ]
+  const options = samtoolsFilters(settings).map(word => (/[\s&|<>"()]/.test(word) ? `'${word}'` : word))
+  return `Reads filtered out: ${reasons.join(', ')} (samtools view ${options.join(' ')})`
 }

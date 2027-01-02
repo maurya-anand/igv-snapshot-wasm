@@ -1,4 +1,3 @@
-import { colorsInPicture } from './colorKey.js'
 import { withPhysicalSize } from './pngSize.js'
 
 const FONT = 'Arial, Helvetica, sans-serif'
@@ -8,7 +7,6 @@ const MARGIN = 12
 const HEADER_HEIGHT = 30
 const MAX_NAME_WIDTH = 130
 const SIZES = { header: 13, name: 12, caption: 12, sample: 10 }
-const SWATCH = 9
 const LINE_HEIGHT = 1.3
 const CENTER_BASELINE = 0.35
 const LABEL_GAP = 6
@@ -63,33 +61,18 @@ function keepRulerInside(picture, width) {
   }
 }
 
-function shorten(text, size) {
-  if (textWidth(text, size) <= MAX_NAME_WIDTH) return text
+function shorten(text, size, width, weight) {
+  if (textWidth(text, size, weight) <= width) return text
   const letters = [...text]
   const withLetters = count => `${letters.slice(0, Math.ceil(count / 2)).join('')}…${letters.slice(letters.length - Math.floor(count / 2)).join('')}`
   let count = letters.length - 1
-  while (count && textWidth(withLetters(count), size) > MAX_NAME_WIDTH) count--
+  while (count && textWidth(withLetters(count), size, weight) > width) count--
   return withLetters(count)
-}
-
-function placeKey(key, width) {
-  let x = 0
-  let line = 0
-  return key.map(entry => {
-    const entryWidth = SWATCH + LABEL_GAP + textWidth(entry.label, SIZES.caption) + MARGIN
-    if (x && x + entryWidth > width) {
-      x = 0
-      line++
-    }
-    const placed = { ...entry, x, line }
-    x += entryWidth
-    return placed
-  })
 }
 
 function nameLabels(names) {
   const labels = names.map(({ text, center, isSample }) => (isSample
-    ? { center, size: SIZES.sample, lines: [shorten(text, SIZES.sample)] }
+    ? { center, size: SIZES.sample, lines: [shorten(text, SIZES.sample, MAX_NAME_WIDTH)] }
     : { center, size: SIZES.name, lines: wrapName(text) }))
   const nameWidth = Math.ceil(Math.max(0, ...labels.flatMap(({ lines, size }) => lines.map(line => textWidth(line, size)))))
   return { labels, left: nameWidth ? nameWidth + MARGIN : 0 }
@@ -100,7 +83,7 @@ const points = millimeters => millimeters / MM_PER_INCH * POINTS_PER_INCH
 export const pixelWidth = millimeters => points(millimeters) / PRINT_POINTS_PER_PIXEL
 export const nameMargin = names => nameLabels(names).left + MARGIN
 
-export function composeImage({ tracks, width, height, dataLeft, dataWidth, title, names, caption, key, centerLines, millimeters }) {
+export function composeImage({ tracks, width, height, dataLeft, dataWidth, title, name, names, caption, centerLines, millimeters }) {
   const picture = new DOMParser().parseFromString(tracks, 'image/svg+xml')
   removeGroupBoxes(picture)
   keepRulerInside(picture, dataWidth)
@@ -109,11 +92,9 @@ export function composeImage({ tracks, width, height, dataLeft, dataWidth, title
   const { labels, left } = nameLabels(names)
   const fullWidth = left + width + MARGIN
   const captionLines = caption.flatMap(text => wrapCaption(text, fullWidth - 2 * MARGIN))
-  const placedKey = placeKey(colorsInPicture(key, picture), fullWidth - 2 * MARGIN)
-  const keyLines = placedKey.length ? placedKey.at(-1).line + 1 : 0
   const captionTop = HEADER_HEIGHT + height + MARGIN
   const captionLine = SIZES.caption * LINE_HEIGHT
-  const fullHeight = Math.ceil(captionTop + (captionLines.length ? (captionLines.length + keyLines) * captionLine + MARGIN : 0))
+  const fullHeight = Math.ceil(captionTop + (captionLines.length ? captionLines.length * captionLine + MARGIN : 0))
 
   const root = picture.createElementNS(SVG, 'svg')
   const add = (name, attributes, text = '') => {
@@ -131,7 +112,9 @@ export function composeImage({ tracks, width, height, dataLeft, dataWidth, title
     : { width: fullWidth, height: fullHeight }
   Object.entries({ ...size, viewBox: `0 0 ${fullWidth} ${fullHeight}` }).forEach(([key, value]) => root.setAttribute(key, value))
   add('rect', { width: fullWidth, height: fullHeight, fill: '#ffffff' })
-  write(title, left + dataLeft, HEADER_HEIGHT - MARGIN, SIZES.header, { 'font-weight': 700 })
+  const nameSpace = dataWidth - textWidth(`, ${title}`, SIZES.header, 700)
+  const heading = name ? `${shorten(name, SIZES.header, nameSpace, 700)}, ${title}` : title
+  write(heading, left + dataLeft, HEADER_HEIGHT - MARGIN, SIZES.header, { 'font-weight': 700 })
   add('g', { transform: `translate(${left} ${HEADER_HEIGHT})` }).append(...picture.documentElement.childNodes)
   for (const x of centerLines) {
     add('line', { x1: left + x, x2: left + x, y1: HEADER_HEIGHT, y2: HEADER_HEIGHT + height, stroke: '#7f7f7f', 'stroke-dasharray': '3 3' })
@@ -143,11 +126,6 @@ export function composeImage({ tracks, width, height, dataLeft, dataWidth, title
     })
   }
   captionLines.forEach((line, i) => write(line, MARGIN, captionTop + (i + 1) * captionLine - 3, SIZES.caption))
-  for (const { color, label, x, line } of placedKey) {
-    const baseline = captionTop + (captionLines.length + line + 1) * captionLine - 3
-    add('rect', { x: MARGIN + x, y: baseline - SWATCH, width: SWATCH, height: SWATCH, fill: color })
-    write(label, MARGIN + x + SWATCH + LABEL_GAP, baseline, SIZES.caption)
-  }
   return { svg: new XMLSerializer().serializeToString(root), width: fullWidth, height: fullHeight, pointsPerPixel, dpi: millimeters ? PRINT_DPI : undefined }
 }
 

@@ -1,5 +1,4 @@
 import igv from 'igv'
-import { alleleFrequencyColors, copyNumberColors, genotypeColors, junctionColors, readColors, tagColors } from './colorKey.js'
 import { composeImage, nameMargin, pixelWidth } from './image.js'
 import { formatLocus, locusWidth } from './locus.js'
 import { changedTrackOptions, choicesOf, groupLabel, junctionSettings, trackSettings } from './settings.js'
@@ -648,40 +647,12 @@ export function visibleReads(track) {
     .filter(read => read.start < end && read.start + read.lengthOnRef >= start)
 }
 
-export function alleleCounts(track) {
-  const { start, end } = visibleLocus()
-  const { coverageMap } = track.trackView.viewports[0].cachedFeatures ?? {}
-  const variants = [...extraTracks.values()]
-    .filter(({ track: extra }) => extra?.type === 'variant')
-    .flatMap(({ track: extra }) => extra.trackView.viewports[0].cachedFeatures ?? [])
-    .filter(variant => variant.start + 1 >= start && variant.start < end && /^[ACGT] [ACGT](,[ACGT])*$/i.test(`${variant.referenceBases} ${variant.alternateBases}`))
-  const changes = new Map(variants.map(variant => [`${variant.chr}:${variant.start + 1} ${variant.referenceBases}>${variant.alternateBases}`, variant.start]))
-  return [...changes].sort(([, a], [, b]) => a - b).map(([change, at]) => {
-    const counts = coverageMap?.coverage[at - coverageMap.bpStart]
-    const bases = [...'ACGTN'].map(base => [base, (counts?.[`pos${base}`] ?? 0) + (counts?.[`neg${base}`] ?? 0)])
-    const seen = [...bases, ['deletion', counts?.del ?? 0]].filter(([, count]) => count)
-    return `${change}: ${seen.map(([base, count]) => `${base} ${count}`).join(', ') || 'no alignments'}.`
-  })
-}
-
 export const alignmentTracks = () => tracks
 
 export function highestCoverage(track) {
   const { start, end } = visibleLocus()
   return track.trackView.viewports[0].cachedFeatures?.coverageMap?.getMax(start - 1, end) ?? 0
 }
-
-function colorsOfTrack(track, settings) {
-  if (junctionTracks.includes(track)) return junctionColors(settings)
-  if (track.type === 'variant') return [...alleleFrequencyColors(track), ...(track.showGenotypes && track.sampleKeys?.length ? genotypeColors(track) : [])]
-  if (!tracks.includes(track) || !settings.showAlignments) return []
-  return settings.colorBy === 'tag' ? tagColors(settings.colorTag, track.alignmentTrack.colorTable) : readColors(settings, track.alignmentTrack, visibleReads(track))
-}
-
-const colorKey = ({ settings }) => browser.trackViews
-  .filter(({ track }) => track.type !== 'ideogram')
-  .map(({ track }, i) => ({ track: i, colors: colorsOfTrack(track, settings), scale: track.type === 'seg' ? copyNumberColors(track) : [] }))
-  .filter(({ colors, scale }) => colors.length || scale.length)
 
 function trackNames({ settings }) {
   const top = browser.columnContainer.getBoundingClientRect().top
@@ -690,8 +661,7 @@ function trackNames({ settings }) {
     const start = area.top - top
     const name = settings.showTrackLabels ? [{ text: track.name, center: start + area.height / 2 }] : []
     const samples = sampleNames(track, start, start + area.height)
-    if (samples.length && track.type === 'seg') return samples
-    if (samples.length && name.length) name[0].center = start + track.sampleYOffset / 2
+    if (samples.length && name.length) name[0].center = start + (track.sampleYOffset ? track.sampleYOffset / 2 : -NAMED_SAMPLE_HEIGHT)
     if (!tracks.includes(track)) return [...name, ...samples]
     const readsTop = track.showCoverage ? track.coverageTrackHeight : 0
     if (name.length) name[0].center = start + Math.min(area.height, readsTop || MIN_TRACK_HEIGHT / 2) / 2
@@ -716,14 +686,14 @@ function drawTracks() {
   }
 }
 
-export async function makeImage(request, caption) {
+export async function makeImage(request, name, caption) {
   const { imageWidth } = request.settings
   isExporting = true
   try {
     if (imageWidth) await resizeColumns(`${pixelWidth(imageWidth) - nameMargin(trackNames(request))}px`)
     const restoreHeights = growTracks()
     try {
-      return pictureOf(request, caption)
+      return pictureOf(request, name, caption)
     } finally {
       restoreHeights()
     }
@@ -733,7 +703,7 @@ export async function makeImage(request, caption) {
   }
 }
 
-function pictureOf(request, caption) {
+function pictureOf(request, name, caption) {
   const columns = browser.columnContainer.getBoundingClientRect()
   const data = firstViewport().viewportElement.getBoundingClientRect()
   const locus = visibleLocus()
@@ -744,10 +714,10 @@ function pictureOf(request, caption) {
     dataLeft: data.left - columns.left,
     dataWidth: data.width,
     title: `${formatLocus(locus)} (${locusWidth(locus).toLocaleString('en')} bp), ${request.reference.name}`,
+    name,
     names: trackNames(request),
     centerLines: centerLines(browser.columnContainer),
     caption,
-    key: caption.length ? colorKey(request) : [],
     millimeters: request.settings.imageWidth,
   }
   return composeImage(image)
