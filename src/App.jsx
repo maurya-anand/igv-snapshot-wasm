@@ -250,6 +250,7 @@ export default function App() {
   }
 
   function clearData() {
+    if (hasOwnData.current && !window.confirm('This removes your files, intervals and settings from the page. Clear them?')) return
     session.current++
     hasOwnData.current = false
     opening.current++
@@ -646,7 +647,7 @@ export default function App() {
         <header>
           <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
           <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
-          <NavigationBar disabled={saving} canFindGenes={Boolean(reference?.isGrch38)} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
+          <NavigationBar disabled={saving} invalid={currentProblem && position.label} canFindGenes={Boolean(reference?.isGrch38)} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
           <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={event => setSaveMenu(placeBelow(event))}>
             {saving && !savingAll ? <><i className="spinner" />Saving image…</> : 'Save this image'}
           </button>

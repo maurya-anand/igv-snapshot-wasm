@@ -95,7 +95,7 @@ aside h2 {
 
 .row {
   display: grid;
-  grid-template-columns: 140px 1fr;
+  grid-template-columns: minmax(0, 140px) 1fr;
   gap: 8px;
   align-items: center;
   margin: 5px 0;
@@ -202,6 +202,17 @@ aside .file-name .link {
   margin-top: 6px;
 }
 
+.positions .typed-intervals {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.positions .actions {
+  flex-shrink: 0;
+  margin: 0;
+}
+
 .hint {
   margin: 2px 0 4px;
   color: var(--text-secondary);
@@ -229,6 +240,10 @@ aside textarea {
   border: 1px solid var(--border-default);
   border-radius: 4px;
   background: #fff;
+}
+
+aside .row select {
+  min-width: max-content;
 }
 
 aside textarea {
@@ -338,8 +353,8 @@ aside .link:has(:disabled) {
 }
 
 .positions ol {
-  max-height: min(20dvh, 190px);
-  margin: 4px -14px 12px;
+  max-height: 30dvh;
+  margin: 4px -14px 8px;
   padding: 0;
   overflow-y: auto;
   border: solid var(--border-subtle);
@@ -763,6 +778,11 @@ main header {
   cursor: pointer;
 }
 
+.popup-menu :focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
 .popup-menu button .hint {
   display: block;
 }
@@ -819,6 +839,7 @@ main header {
 
 .view.blank {
   visibility: hidden;
+  clip-path: inset(100%);
 }
 
 .view.faded {

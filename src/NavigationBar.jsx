@@ -3,7 +3,7 @@ import { suggestGenes } from './genes.js'
 import { formatLocus, locusWidth, maxZoomLevel, zoomLevel } from './locus.js'
 import { chromosomeLength, watchLocus } from './viewer.js'
 
-export default function NavigationBar({ disabled, canFindGenes, onSearch, onZoom, onZoomTo }) {
+export default function NavigationBar({ disabled, invalid, canFindGenes, onSearch, onZoom, onZoomTo }) {
   const slidingFrom = useRef(null)
   const lookup = useRef('')
   const [locus, setLocus] = useState(null)
@@ -84,7 +84,7 @@ export default function NavigationBar({ disabled, canFindGenes, onSearch, onZoom
           autoComplete="off"
           spellCheck="false"
           disabled={disabled}
-          value={typed ?? (locus ? formatLocus(locus) : '')}
+          value={typed ?? invalid ?? (locus ? formatLocus(locus) : '')}
           onFocus={event => event.target.select()}
           onChange={type}
           onKeyDown={pressKey}
@@ -102,22 +102,22 @@ export default function NavigationBar({ disabled, canFindGenes, onSearch, onZoom
         )}
       </div>
       <button disabled={disabled}>Go</button>
-      <output>{locus && `${locusWidth(locus).toLocaleString('en')} bp`}</output>
-      <button type="button" aria-label="Zoom out" title="Zoom out (-)" disabled={disabled} onClick={() => onZoom(2)}>−</button>
+      <output>{locus && !invalid && `${locusWidth(locus).toLocaleString('en')} bp`}</output>
+      <button type="button" aria-label="Zoom out" title="Zoom out (-)" disabled={disabled || Boolean(invalid)} onClick={() => onZoom(2)}>−</button>
       <input
         type="range"
         aria-label="Zoom"
         title="Zoom"
         min="0"
         max={length ? maxZoomLevel(length) : 0}
-        disabled={disabled || !locus}
+        disabled={disabled || !locus || Boolean(invalid)}
         value={level}
         onPointerDown={() => { slidingFrom.current = locus }}
         onPointerUp={release}
         onPointerCancel={release}
         onChange={slide}
       />
-      <button type="button" aria-label="Zoom in" title="Zoom in (+)" disabled={disabled} onClick={() => onZoom(0.5)}>+</button>
+      <button type="button" aria-label="Zoom in" title="Zoom in (+)" disabled={disabled || Boolean(invalid)} onClick={() => onZoom(0.5)}>+</button>
     </form>
   )
 }

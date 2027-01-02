@@ -205,6 +205,7 @@ async function openBrowser(container, reference, settings) {
   container.onpointermove = followMouse
   container.onpointerleave = () => showCursorLine(false)
   const showIdeogram = settings.showIdeogram && reference === HG38
+  container.style.clipPath = 'inset(100%)'
   browser = await igv.createBrowser(container, {
     ...Object.fromEntries(BROWSER_SETTINGS.map(name => [name, settings[name]])),
     showIdeogram,
@@ -218,6 +219,7 @@ async function openBrowser(container, reference, settings) {
   Object.defineProperty(browser, 'rulerTrackView', { get: () => browser?.getRulerTrackView() ?? NO_RULER })
   const styles = container.shadowRoot.adoptedStyleSheets
   if (!styles.includes(hiddenSpinners)) styles.push(hiddenSpinners)
+  container.style.clipPath = ''
   keepPopupsOnScreen(container)
   heightChanges.observe(browser.columnContainer)
   browserKey = key
