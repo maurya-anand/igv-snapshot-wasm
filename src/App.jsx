@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import FilesPanel from './FilesPanel.jsx'
 import IntervalsPanel from './IntervalsPanel.jsx'
 import NavigationBar from './NavigationBar.jsx'
+import ExampleMenu from './ExampleMenu.jsx'
 import GeneMenu from './GeneMenu.jsx'
 import ReadMenu from './ReadMenu.jsx'
 import SaveMenu from './SaveMenu.jsx'
@@ -19,7 +20,7 @@ import { HG38, chromosomeAt, chromosomeLength, isReady, visibleLocus } from './v
 
 const TYPED = 'typed'
 const NO_GENOME = 'There is no genome. Add a FASTA file, or use hg38.'
-const NO_POSITIONS = { source: '', note: '', positions: [] }
+const NO_POSITIONS = { source: '', positions: [] }
 
 const isSameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified
 
@@ -36,6 +37,11 @@ const without = (items, i) => Object.fromEntries(Object.entries(items).filter(([
 const editSettings = (changes, edit) => Object.fromEntries(
   Object.entries(changes).map(([i, change]) => [i, { ...change, settings: edit(change.settings ?? {}) }]),
 )
+const othersOf = (defaults, change) => Object.fromEntries(
+  Object.entries(change?.settings ?? {}).filter(([key, value]) => value !== defaults[key]).map(([key]) => [key, defaults[key]]),
+)
+const overlaps = (a, b) => a.chr === b.chr && a.start <= b.end && a.end >= b.start
+const markOf = change => (change?.view ? 'moved' : isCustomized(change) ? 'customized' : '')
 const isCustomized = change => Boolean(change?.view || change?.sortPos || Object.keys(change?.settings ?? {}).length)
 
 export default function App() {
@@ -44,6 +50,8 @@ export default function App() {
   const wanted = useRef(new Set())
   const nextTrackId = useRef(0)
   const session = useRef(0)
+  const hasOwnData = useRef(false)
+  const isCanceled = useRef(false)
   const genomeRequest = useRef(0)
   const [timesCleared, setTimesCleared] = useState(0)
   const [bams, setBams] = useState([])
@@ -53,15 +61,17 @@ export default function App() {
   const [preparing, setPreparing] = useState([])
   const [trackTypes, setTrackTypes] = useState([])
   const [heights, setHeights] = useState(new Map())
+  const [names, setNames] = useState(new Map())
   const [order, setOrder] = useState([])
   const [reference, setReference] = useState(HG38)
   const [openingGenome, setOpeningGenome] = useState('')
-  const [{ source, note, positions }, setPositionList] = useState(NO_POSITIONS)
+  const [{ source, positions }, setPositionList] = useState(NO_POSITIONS)
   const [typed, setTyped] = useState(null)
   const [current, setCurrent] = useState(TYPED)
   const [lastListed, setLastListed] = useState(-1)
   const [menu, setMenu] = useState(null)
   const [saveMenu, setSaveMenu] = useState(null)
+  const [exampleMenu, setExampleMenu] = useState(null)
   const [defaults, setDefaults] = useState(DEFAULTS)
   const [changes, setChanges] = useState({})
   const [scope, setScope] = useState('all')
@@ -71,6 +81,7 @@ export default function App() {
   const [warnings, setWarnings] = useState([])
   const [tooWide, setTooWide] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [savingAll, setSavingAll] = useState(false)
 
   const start = useMemo(() => (!reference || reference === HG38 ? WHOLE_GENOME : wholeChromosome(reference.firstChromosome)), [reference])
   const position = positions[current] ?? typed ?? start
@@ -92,6 +103,7 @@ export default function App() {
       sortPos: changes[i]?.sortPos,
       extras,
       heights,
+      names,
       order,
       handleOrder: setOrder,
       handleMove: moved => showAt(i, item, moved),
@@ -118,6 +130,7 @@ export default function App() {
       sortPos: change?.sortPos,
       extras,
       heights,
+      names,
       order,
       handleOrder: setOrder,
       handleMove: moved => handleMove(moved),
@@ -125,6 +138,10 @@ export default function App() {
       if (superseded || !result) return
       setWarnings(result.warnings)
       setTrackTypes(result.trackTypes)
+      if (result.unreadable.length) {
+        setExtras(all => all.filter(track => !result.unreadable.some(({ extra }) => extra === track)))
+        setError(result.unreadable.map(({ problem: reason }) => reason).join(' '))
+      }
       setTooWide(result.tooWide)
       setFailures(all => without(all, current))
     }, reason => {
@@ -137,7 +154,7 @@ export default function App() {
       superseded = true
       clearTimeout(showing)
     }
-  }, [bams, reference, position, current, settings, change?.view, change?.sortPos, extras, heights, order, problem, saving])
+  }, [bams, reference, position, current, settings, change?.view, change?.sortPos, extras, heights, names, order, problem, saving])
 
   function showAt(i, item, locus) {
     if (isWholeGenome(locus)) return
@@ -223,8 +240,14 @@ export default function App() {
     }
   }, [])
 
+  function selectInterval(i) {
+    setChanges(all => (all[i]?.view ? { ...all, [i]: { ...all[i], view: undefined } } : all))
+    goTo(i)
+  }
+
   function clearData() {
     session.current++
+    hasOwnData.current = false
     opening.current++
     for (const { build } of preparing) build.abort()
     wanted.current = new Set()
@@ -234,6 +257,7 @@ export default function App() {
     setBams([])
     setExtras([])
     setHeights(new Map())
+    setNames(new Map())
     setOrder([])
     setDefaults(DEFAULTS)
     setScope('all')
@@ -243,23 +267,28 @@ export default function App() {
     listPositions(NO_POSITIONS)
   }
 
-  function loadExample() {
+  function loadExample(example) {
+    if (hasOwnData.current && !window.confirm('The example replaces your files, intervals and settings. Load it?')) return
     for (const { build } of preparing) build.abort()
     const id = ++session.current
     return load('Loading the example…', async () => {
-      const { alignments: entries, positions: file, tracks } = await fetchExample()
+      const { alignments: entries, names: exampleNames, positions: file, tracks } = await fetchExample(example)
       const [text, ...opened] = await Promise.all([file.text(), ...entries.map(entry => openAlignment(entry))])
       if (id !== session.current) return
       opening.current++
+      hasOwnData.current = false
       wanted.current = new Set(entries)
       chooseGenome(HG38)
       setAlignments(entries)
       setIndexing([])
       setBams(opened)
+      setNames(exampleNames)
+      setDefaults(DEFAULTS)
+      setScope('all')
       setExtras(tracks.map(track => ({ id: nextTrackId.current++, file: track })))
       const list = parseIntervals(text, file.name)
       listPositions(list)
-      setChanges(exampleSettings(list.positions))
+      setChanges(exampleSettings(example, list.positions))
     })
   }
 
@@ -276,6 +305,7 @@ export default function App() {
   }
 
   function addFiles(files) {
+    hasOwnData.current = true
     const genome = files.find(isGenome)
     const companions = files.filter(file => isIndex(file) || isTrackIndex(file) || isGenomeIndex(file))
     const reads = files.filter(isAlignment)
@@ -413,8 +443,9 @@ export default function App() {
 
   function addIntervals(added) {
     session.current++
+    hasOwnData.current = true
     if (!positions.length) return listPositions(added)
-    const list = joinIntervals({ source, note, positions }, added)
+    const list = joinIntervals({ source, positions }, added)
     setPositionList(list)
     goTo(Math.min(positions.length, list.positions.length - 1))
   }
@@ -429,9 +460,11 @@ export default function App() {
 
   function search(text) {
     return load('Looking it up…', async () => {
-      setTyped(await findPlace(text, bams, reference))
+      const place = await findPlace(text, bams, reference)
+      const kept = overlaps(place, position) ? change?.settings : undefined
+      setTyped(place)
       setCurrent(TYPED)
-      setChanges(all => without(all, TYPED))
+      setChanges(all => (kept ? { ...all, [TYPED]: { settings: kept } } : without(all, TYPED)))
       setFailures(all => without(all, TYPED))
     })
   }
@@ -473,51 +506,62 @@ export default function App() {
   function reset() {
     if (scope === 'one') return setChanges(all => without(all, current))
     setDefaults(DEFAULTS)
-    setChanges(all => editSettings(all, () => ({})))
+    setChanges({})
   }
 
-  function chooseFormat(event) {
+  function placeBelow(event) {
     const { left, bottom } = event.currentTarget.getBoundingClientRect()
-    setSaveMenu({ x: left, y: bottom + 4 })
+    return { x: left, y: bottom + 4 }
   }
 
   async function saveOne(format) {
     setSaving(true)
     await load('Saving the image…', async () => {
-      const [image] = await saveSnapshot(requestFor(current, position), [format])
-      download(image, imageName(position, image))
+      const { position: drawn, blobs: [image] } = await saveSnapshot(requestFor(current, position), [format])
+      download(image, imageName(drawn, image))
     })
     setSaving(false)
   }
 
   async function saveAll() {
     setSaving(true)
+    setSavingAll(true)
+    isCanceled.current = false
     const images = []
     const failed = []
     await load('Saving…', async () => {
       for (const [i, item] of positions.entries()) {
+        if (isCanceled.current) break
         setCurrent(i)
         setStatus(`Saving ${i + 1} of ${positions.length}…`)
         const known = positionProblem(item, bams)
         try {
           if (known) throw new Error(known)
-          const blobs = await saveSnapshot(requestFor(i, item), ['png', 'svg'])
-          images.push(...blobs.map(blob => ({ position: item, blob })))
+          const { position: drawn, blobs, problem: incomplete } = await saveSnapshot(requestFor(i, item), ['png', 'svg', 'pdf'])
+          images.push(...blobs.map(blob => ({ position: drawn, blob })))
+          if (incomplete) failed.push({ position: item, reason: incomplete })
         } catch (reason) {
           failed.push({ position: item, reason: reason.message })
           if (!known) fail(i, reason.message)
         }
       }
       setCurrent(current)
+      if (isCanceled.current) return
       if (!images.length) throw new Error('No image could be made. The reasons are shown in the list of intervals.')
       download(await zipImages(images, failed), 'igv_snapshots.zip')
-      if (failed.length) setError(`${positions.length - failed.length} intervals were saved and ${failed.length} failed. The reasons are in the list and in failed_intervals.txt.`)
+      if (failed.length) setError(`${positions.length - failed.length} of ${positions.length} intervals were saved completely. The reasons for the others are in failed_intervals.txt.`)
     })
     setSaving(false)
+    setSavingAll(false)
+  }
+
+  function cancelSaving() {
+    isCanceled.current = true
+    setStatus('Canceling…')
   }
 
   const changesForAll = Object.keys(DEFAULTS).some(key => defaults[key] !== DEFAULTS[key])
-    || Object.values(changes).some(({ settings: own }) => Object.keys(own ?? {}).length)
+    || Object.values(changes).some(isCustomized)
   const canReset = scope === 'all' ? changesForAll : isCustomized(change)
   const isChanged = key => (scope === 'all' ? defaults[key] !== DEFAULTS[key] : key in (change?.settings ?? {}))
   const messages = [error, currentProblem, ...(currentProblem ? [] : warnings)].filter(Boolean)
@@ -538,8 +582,9 @@ export default function App() {
           extras={extras}
           preparing={preparing}
           heights={heights}
+          names={names}
           disabled={saving}
-          onExample={loadExample}
+          onExample={event => setExampleMenu(placeBelow(event))}
           onClearData={clearData}
           openingGenome={openingGenome}
           onUseHg38={() => chooseGenome(HG38)}
@@ -547,6 +592,7 @@ export default function App() {
           onCancelGenome={() => chooseGenome(reference)}
           onAdd={addFiles}
           onHeight={(file, height) => setHeights(all => new Map([...all, [file, height]]))}
+          onName={(file, name) => setNames(all => new Map([...all, [file, name]]))}
           onChooseIndex={chooseIndex}
           onRemoveAlignment={removeAlignment}
           onRemoveIndex={removeIndex}
@@ -557,19 +603,19 @@ export default function App() {
         <IntervalsPanel
           key={timesCleared}
           source={source}
-          note={note}
           intervals={positions}
           problems={problems}
-          customized={positions.map((_, i) => isCustomized(changes[i]))}
+          marks={positions.map((_, i) => markOf(changes[i]))}
           current={current}
           disabled={saving}
           onOpen={openIntervals}
           onPaste={pasteIntervals}
-          onSelect={goTo}
+          onSelect={selectInterval}
           onClear={() => listPositions(NO_POSITIONS)}
         />
         <SettingsPanel
           settings={settings}
+          others={scope === 'all' ? othersOf(defaults, change) : {}}
           trackTypes={reference?.isGrch38 ? ['genes', ...trackTypes] : trackTypes}
           isSinglePosition={position.start === position.end && !position.exact && !position.wholeGenome && !position.wholeChromosome}
           scope={scope}
@@ -587,7 +633,8 @@ export default function App() {
           <button disabled={saving || listIndex < 1} onClick={() => step(-1)}>Previous</button>
           <button disabled={saving || listIndex >= positions.length - 1} onClick={() => step(1)}>Next</button>
           <NavigationBar disabled={saving} canFindGenes={Boolean(reference?.isGrch38)} onSearch={search} onZoom={zoom} onZoomTo={zoomTo} />
-          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={chooseFormat}>Save this image</button>
+          <button disabled={!bams.length || saving || preparing.length > 0 || position.wholeGenome || Boolean(currentProblem)} aria-haspopup="menu" onClick={event => setSaveMenu(placeBelow(event))}>Save this image</button>
+          {savingAll && <button onClick={cancelSaving}>Cancel</button>}
           <button className="main" disabled={!bams.length || !positions.length || !reference || saving || preparing.length > 0} onClick={saveAll}>
             {positions.length > 1 ? `Save all ${positions.length} as ZIP` : 'Save all as ZIP'}
           </button>
@@ -599,6 +646,7 @@ export default function App() {
           <p className="start">The region is too wide to draw the reads. Zoom in with +, or drag across the ruler.</p>
         )}
         <div ref={view} className={failures[current] ? 'view blank' : 'view'} hidden={Boolean(problem)} />
+        {exampleMenu && <ExampleMenu menu={exampleMenu} onLoad={loadExample} onClose={() => setExampleMenu(null)} />}
         {saveMenu && <SaveMenu menu={saveMenu} onSave={saveOne} onClose={() => setSaveMenu(null)} />}
         {menu?.onGenes && <GeneMenu menu={menu} settings={settings} onChange={changeSetting} onClose={() => setMenu(null)} />}
         {menu && !menu.onGenes && (

@@ -46,12 +46,12 @@ function RefSeq({ name, isShown, disabled, onShow }) {
   )
 }
 
-export default function FilesPanel({ reference, refSeq, openingGenome, alignments, indexing, extras, preparing, heights, disabled, onExample, onClearData, onUseHg38, onRemoveGenome, onCancelGenome, onShowRefSeq, onAdd, onHeight, onChooseIndex, onRemoveAlignment, onRemoveIndex, onRemoveTrack }) {
+export default function FilesPanel({ reference, refSeq, openingGenome, alignments, indexing, extras, preparing, heights, names, disabled, onExample, onClearData, onUseHg38, onRemoveGenome, onCancelGenome, onShowRefSeq, onAdd, onHeight, onName, onChooseIndex, onRemoveAlignment, onRemoveIndex, onRemoveTrack }) {
   const hasFiles = alignments.length + extras.length + preparing.length > 0
   return (
     <>
       <div className="shortcuts">
-        <button className="link" disabled={disabled} onClick={onExample}>Load example data</button>
+        <button className="link" disabled={disabled} aria-haspopup="menu" onClick={onExample}>Load example data</button>
         <button className="link" disabled={disabled} onClick={onClearData}>Clear data</button>
       </div>
       <details className="panel" open>
@@ -72,11 +72,11 @@ export default function FilesPanel({ reference, refSeq, openingGenome, alignment
         </div>
         {hasFiles && (
           <>
-            <p className="heights hint">Height (px)</p>
+            <p className="heights hint"><span>Click a name to change it</span>Height (px)</p>
             <ul className="file-list">
               {alignments.map((alignment, i) => (
                 <li key={i}>
-                  <FileName name={alignment.file.name} disabled={disabled} onRemove={() => onRemoveAlignment(alignment)}>
+                  <FileName name={alignment.file.name} shownName={names.get(alignment.file) || undefined} disabled={disabled} onRename={name => onName(alignment.file, name)} onRemove={() => onRemoveAlignment(alignment)}>
                     <TrackHeight name={alignment.file.name} value={heights.get(alignment.file)} disabled={disabled} onChange={height => onHeight(alignment.file, height)} />
                   </FileName>
                   <Index
@@ -90,7 +90,7 @@ export default function FilesPanel({ reference, refSeq, openingGenome, alignment
               ))}
               {extras.map(extra => (
                 <li key={extra.id}>
-                  <FileName name={extra.name ?? extra.file.name} disabled={disabled} onRemove={() => onRemoveTrack(extra)}>
+                  <FileName name={extra.name ?? extra.file.name} shownName={names.get(extra.file) || undefined} disabled={disabled} onRename={name => onName(extra.file, name)} onRemove={() => onRemoveTrack(extra)}>
                     <TrackHeight name={extra.name ?? extra.file.name} value={heights.get(extra.file)} disabled={disabled} onChange={height => onHeight(extra.file, height)} />
                   </FileName>
                   {extra.name && <div className="file-name"><span>index built here</span></div>}

@@ -14,8 +14,10 @@
     "@fontsource-variable/nunito-sans": "6.0.2",
     "fflate": "0.8.4",
     "igv": "3.8.10",
+    "jspdf": "^4.2.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "svg2pdf.js": "^2.10.0"
   },
   "devDependencies": {
     "@babel/core": "^7.29.21",

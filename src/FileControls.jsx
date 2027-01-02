@@ -20,10 +20,12 @@ export function FileButton({ label, text, className = 'button', accept, multiple
   )
 }
 
-export function FileName({ name, disabled, onRemove, children }) {
+export function FileName({ name, shownName = name, disabled, onRename, onRemove, children }) {
   return (
     <div className="file-name">
-      <span title={name}>{name}</span>
+      {onRename
+        ? <TypedField setting={{ type: 'text', placeholder: name, description: `Track name of ${name}` }} value={shownName} disabled={disabled} onChange={onRename} />
+        : <span title={name}>{name}</span>}
       {children}
       <button aria-label={`Remove ${name}`} disabled={disabled} onClick={onRemove}>×</button>
     </div>

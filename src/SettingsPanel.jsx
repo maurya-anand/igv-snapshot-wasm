@@ -1,14 +1,21 @@
 import { useState } from 'react'
 import TypedField from './TypedField.jsx'
-import { LEVELS, SETTING_GROUPS } from './settings.js'
+import { LEVELS, SETTING_GROUPS, valueName } from './settings.js'
 
-function Setting({ setting, value, missing, canReset, onChange, onReset }) {
+function Setting({ setting, value, missing, others, canReset, onChange, onReset }) {
   const { key, label, type, choices } = setting
+  const note = missing ?? setting.note
+  const notes = (
+    <>
+      {note && <small>{note}</small>}
+      {others !== undefined && <small className="own">This image only. Other images: {valueName(key, others)}</small>}
+    </>
+  )
   if (type === 'checkbox') {
     return (
       <label className={missing ? 'check unused' : 'check'} title={missing}>
         <input id={key} type="checkbox" checked={value} disabled={Boolean(missing)} onChange={event => onChange(event.target.checked)} />
-        <span>{label}{missing && <small>{missing}</small>}</span>
+        <span>{label}{notes}</span>
       </label>
     )
   }
@@ -16,7 +23,7 @@ function Setting({ setting, value, missing, canReset, onChange, onReset }) {
     <div className={missing ? 'row unused' : 'row'} title={missing}>
       <span>
         <label htmlFor={key}>{label}</label>
-        {(missing ?? setting.note) && <small>{missing ?? setting.note}</small>}
+        {notes}
         {canReset && <button className="link" aria-label={`Reset ${label}`} onClick={onReset}>reset</button>}
       </span>
       {type === 'select' ? (
@@ -32,17 +39,23 @@ function Setting({ setting, value, missing, canReset, onChange, onReset }) {
 
 const missingFor = ({ needs = [] }, settings, isSinglePosition) => [needs].flat().find(({ test }) => !test(settings, isSinglePosition))?.reason
 
-function Group({ group, settings, isSinglePosition, isChanged, onChange, onResetSetting }) {
+function cueFor(setting, settings, isSinglePosition) {
+  const reason = missingFor(setting, settings, isSinglePosition)
+  return reason && `To use this, ${reason}.`
+}
+
+function Group({ group, settings, others, isSinglePosition, isChanged, onChange, onResetSetting }) {
   const groupMissing = missingFor(group, settings)
   return (
     <fieldset className="setting-group" disabled={Boolean(groupMissing)}>
-      {groupMissing && <p className="hint">{groupMissing} to use these.</p>}
+      {groupMissing && <p className="hint">To use these, {groupMissing}.</p>}
       {group.settings.filter(({ visible }) => !visible || visible(settings)).map(setting => (
         <Setting
           key={setting.key}
           setting={setting}
           value={settings[setting.key]}
-          missing={groupMissing ? undefined : missingFor(setting, settings, isSinglePosition)}
+          others={others[setting.key]}
+          missing={groupMissing ? undefined : cueFor(setting, settings, isSinglePosition)}
           canReset={setting.resettable && isChanged(setting.key)}
           onChange={value => onChange(setting.key, value)}
           onReset={() => onResetSetting(setting.key)}
@@ -52,21 +65,22 @@ function Group({ group, settings, isSinglePosition, isChanged, onChange, onReset
   )
 }
 
-function Section({ title, groups, isOpen, isChanged, onToggle, children }) {
+function Section({ title, groups, others, isOpen, isChanged, onToggle, children }) {
   const hasChanges = groups.some(group => group.settings.some(({ key }) => isChanged(key)))
+  const isOwn = groups.some(group => group.settings.some(({ key }) => key in others))
   const toggle = event => {
     event.preventDefault()
     onToggle()
   }
   return (
     <details open={isOpen}>
-      <summary onClick={toggle}>{title}{hasChanges && <i>changed</i>}</summary>
+      <summary onClick={toggle}>{title}{(hasChanges || isOwn) && <i>{isOwn ? 'this image' : 'changed'}</i>}</summary>
       {children}
     </details>
   )
 }
 
-function Level({ title, groups, isChanged, renderGroup }) {
+function Level({ title, groups, others, isChanged, renderGroup }) {
   const [openTabs, setOpenTabs] = useState([])
   const tabs = [...new Set(groups.map(({ tab }) => tab))]
   const isExpanded = tabs.every(tab => openTabs.includes(tab))
@@ -82,7 +96,7 @@ function Level({ title, groups, isChanged, renderGroup }) {
       {tabs.map(tab => {
         const inTab = groups.filter(group => group.tab === tab)
         return (
-          <Section key={tab} title={tab} groups={inTab} isOpen={openTabs.includes(tab)} isChanged={isChanged} onToggle={() => toggleTab(tab)}>
+          <Section key={tab} title={tab} groups={inTab} others={others} isOpen={openTabs.includes(tab)} isChanged={isChanged} onToggle={() => toggleTab(tab)}>
             {inTab.map(renderGroup)}
           </Section>
         )
@@ -91,7 +105,7 @@ function Level({ title, groups, isChanged, renderGroup }) {
   )
 }
 
-export default function SettingsPanel({ settings, trackTypes, isSinglePosition, scope, canReset, isChanged, disabled, onScopeChange, onChange, onResetSetting, onReset }) {
+export default function SettingsPanel({ settings, others, trackTypes, isSinglePosition, scope, canReset, isChanged, disabled, onScopeChange, onChange, onResetSetting, onReset }) {
   const groups = SETTING_GROUPS.filter(group => !group.trackTypes || group.trackTypes.some(type => trackTypes.includes(type)))
   return (
     <section className="settings">
@@ -117,12 +131,14 @@ export default function SettingsPanel({ settings, trackTypes, isSinglePosition, 
             key={level}
             title={title}
             groups={groups.filter(group => group.level === level)}
+            others={others}
             isChanged={isChanged}
             renderGroup={(group, i) => (
               <Group
                 key={group.trackTypes?.[0] ?? i}
                 group={group}
                 settings={settings}
+                others={others}
                 isSinglePosition={isSinglePosition}
                 isChanged={isChanged}
                 onChange={onChange}

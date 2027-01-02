@@ -1,0 +1,22 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##fileDate=20160824
+##CL=vcffilter -i - -o - --javascript "function record() {HG002.PS=\".\";}"
+##contig=<ID=chr19,length=58617616,assembly=human_GRCh38_no_alt_analysis_set.fasta>
+##FILTER=<ID=GQlessthan70,Description="Sum of GQ for datasets with this genotype less than 70">
+##FILTER=<ID=allfilteredanddisagree,Description="All callsets have this call filtered or outside the callable regions and they have discordant genotypes or variant calls">
+##FILTER=<ID=allfilteredbutagree,Description="All callsets have this call filtered or outside the callable regions but they have the same genotype">
+##FILTER=<ID=discordantunfiltered,Description="Callsets with unfiltered calls have discordant genotypes or variant calls">
+##FILTER=<ID=discordanthet,Description="Filtered calls where a passing call is het and a high GQ but filtered call is hom var, since often the het is wrong">
+##FILTER=<ID=questionableindel,Description="Filtered calls where some callsets have a filtered indel larger than 10bp and another dataset has an implied homozygous reference call">
+##FILTER=<ID=cgonly,Description="Filtered calls where only Complete Genomics had this call and it was completely missing from any other callset">
+##FILTER=<ID=alleleimbalance,Description="Filtered calls where the net allele balance for unfiltered datasets is <0.2 or >0.8">
+##FILTER=<ID=overlappingcall,Description="Filtered sites that are within 50bp of another passing call but none of the callsets that support the 2 calls match">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Consensus Genotype across all datasets with called genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	Proband	Father	Mother
+chr19	1009486	.	C	G	50	PASS	.	GT	0/1	0/1	1/1
+chr19	1009551	.	GGCCCCCGCGGAGGCCCCACCACACTCT	G	50	PASS	.	GT	0/1	0/0	0/1
+chr19	1009586	.	C	G	50	PASS	.	GT	0/0	0/0	0/1
+chr19	8334065	.	CTCGCTGTCGCCA	C	50	PASS	.	GT	1/1	0/1	0/1
+chr19	44908822	.	C	T	50	PASS	.	GT	0/1	0/1	0/0
+chr19	45217677	.	C	T	50	PASS	.	GT	0/1	0/0	0/0

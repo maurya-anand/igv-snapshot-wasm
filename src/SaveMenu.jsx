@@ -1,6 +1,6 @@
 import PopupMenu from './PopupMenu.jsx'
 
-const FORMATS = { png: 'Save as PNG', svg: 'Save as SVG' }
+const FORMATS = { png: 'Save as PNG', svg: 'Save as SVG', pdf: 'Save as PDF' }
 
 export default function SaveMenu({ menu, onSave, onClose }) {
   const pick = format => () => {
